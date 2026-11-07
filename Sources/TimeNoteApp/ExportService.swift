@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import Foundation
 import UniformTypeIdentifiers
 
@@ -60,11 +62,10 @@ enum ExportFormat: String, CaseIterable, Identifiable {
 struct ExportService {
     @MainActor
     func copyToPasteboard(_ content: String) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(content, forType: .string)
+        Platform.copyToPasteboard(content)
     }
 
+    #if os(macOS)
     @MainActor
     func export(content: String, suggestedFileName: String) throws -> URL? {
         let panel = NSSavePanel()
@@ -94,6 +95,7 @@ struct ExportService {
         guard panel.runModal() == .OK else { return nil }
         return panel.url
     }
+    #endif
 
     /// 一段录音的文字稿，每行「时:分:秒 文字」
     func transcriptText(for section: ProjectReport.RecordingSection) -> String {
@@ -113,6 +115,7 @@ struct ExportService {
         return lines.joined(separator: "\n") + "\n"
     }
 
+    #if os(macOS)
     /// 弹出保存面板并写入数据；用户取消时返回 nil
     @MainActor
     func export(data: Data, format: ExportFormat, suggestedFileName: String) throws -> URL? {
@@ -132,6 +135,7 @@ struct ExportService {
             throw ExportError.writeFailed(error.localizedDescription)
         }
     }
+    #endif
 
     func makeCurrentTabCopyContent(tab: TabItem, entries: [LogEntry]) -> String {
         switch tab.kind {

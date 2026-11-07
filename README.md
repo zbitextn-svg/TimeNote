@@ -1,6 +1,6 @@
 # TimeNote
 
-面向 macOS 的本地项目笔记与时间记录工具，使用 SwiftUI 和 SQLite 开发。
+面向 macOS 的本地项目笔记与时间记录工具，使用 SwiftUI 和 SQLite 开发。另有 iPhone 版（开发中，见下文「iPhone 版」）。
 
 ## 功能
 
@@ -14,7 +14,7 @@
 - 全局搜索（中文子串匹配，空格分隔多个关键词），包括录音转写的文字
 - 导出：文本（.txt）、Excel 场记单（.xlsx）、PDF 场记单（A4 排版）、**完整资料包**（.zip，含场记单、录音文字和原始录音）；
   录音文字会附在各种导出格式中
-- **同步**（开发中，未发布）：在 iCloud 云盘里选一个共享文件夹，多台 Mac（以及以后的 iPhone 版）和同事之间自动同步场记、文本标签、附件、录音与转写；
+- **同步**（开发中，未发布）：在 iCloud 云盘里选一个共享文件夹，多台 Mac、iPhone 和同事之间自动同步场记、文本标签、附件、录音与转写；
   每 5 秒同步一次，同一条记录以最后修改的为准
 - 数据库备份与恢复、窗口置顶
 
@@ -75,6 +75,32 @@ DEBUG 构建中再加上 `TIMENOTE_DEMO_SEED=1`，会在空数据库里写入一
 
 DEBUG 构建可用 `TIMENOTE_SYNC_FOLDER=<文件夹>` 直接开启同步，便于用两个数据目录在一台 Mac 上测试。
 
+### iPhone 版（开发中）
+
+iPhone 版与 Mac 版共用 `Sources/TimeNoteApp/` 里的数据、同步、录音转写和导出代码，手机界面在 `iOS/TimeNote/`。
+Xcode 工程由脚本生成，增删共用文件或 iOS 界面文件后重新运行：
+
+```sh
+python3 scripts/gen_ios_project.py
+```
+
+需要完整的 Xcode（27 及以上，含 iOS 26+ 模拟器）。在模拟器上编译：
+
+```sh
+xcodebuild -project iOS/TimeNote.xcodeproj -target TimeNote -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build
+```
+
+也可以直接用 Xcode 打开 `iOS/TimeNote.xcodeproj` 运行。iPhone 版要求 iOS 26（本机转写依赖 SpeechAnalyzer）。
+手机界面：项目列表与搜索 → 项目页（场记 / 文本页标签、底部输入栏锁定时间、录音按钮）→ 录音与文字（回放、逐句插入场记）、导出与分享（系统分享面板）、同步设置（从「文件」里选 iCloud 云盘文件夹，保存书签以便下次启动继续访问）。
+
+限制与说明：
+
+- 没有加入 Apple 开发者计划时，只能用自己的 Apple ID 免费签名装到自己的手机上（7 天后需重新安装）；分发给其他人需要开发者计划（TestFlight / App Store）。
+- 模拟器的麦克风使用 Mac 的输入设备；没有麦克风的 Mac（如 Mac Studio）上，在模拟器里开始录音会因音频服务超时而闪退，录音需要在真机或有麦克风的 Mac 上测试。
+- DEBUG 构建同样支持 `TIMENOTE_DEMO_SEED=1` 和 `TIMENOTE_SYNC_FOLDER`，用 `SIMCTL_CHILD_` 前缀传给模拟器里的应用，例如
+  `SIMCTL_CHILD_TIMENOTE_SYNC_FOLDER=/path/to/folder xcrun simctl launch booted com.frey.TimeNote.ios`。
+- 图标源文件为 `design/AppIcon-iOS.svg`（铺满画布，圆角由系统添加）。
+
 ### 录音开发注意事项
 
 - 没有麦克风的 Mac（如 Mac Studio、Mac mini）上，`AVAudioEngine` 安装 tap 会抛出 Objective-C 异常并闪退，因此开始录音前必须先确认有输入设备（`AudioInputDevices`）。
@@ -112,6 +138,8 @@ zsh scripts/package_app.sh
 | `Sources/TimeNoteApp/SQLiteDatabase.swift` | 数据库、搜索与持久化 |
 | `Sources/TimeNoteApp/Models.swift` | 数据模型和时间处理 |
 | `Sources/TimeNoteApp/*Service.swift` | 附件、备份恢复、导出及窗口管理 |
+| `Sources/TimeNoteApp/Platform.swift`、`Sync.swift` | Mac / iPhone 差异封装；共享文件夹同步 |
+| `iOS/TimeNote/` | iPhone 版界面（工程由 `scripts/gen_ios_project.py` 生成） |
 | `Tests/TimeNoteAppTests/` | Swift Testing 测试 |
 | `scripts/` | 应用打包与开发监听脚本 |
 | `design/` | 应用图标源文件（SVG） |

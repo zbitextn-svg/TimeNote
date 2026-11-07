@@ -415,10 +415,10 @@ final class SyncEngine {
     private(set) var folder: URL?
     let deviceID: String
 
-    init(database: SQLiteDatabase, dataRoot: URL, deviceName: String = Host.current().localizedName ?? "Mac") throws {
+    init(database: SQLiteDatabase, dataRoot: URL, deviceName: String? = nil) throws {
         self.database = database
         self.dataRoot = dataRoot
-        self.deviceName = deviceName
+        self.deviceName = deviceName ?? Platform.deviceName
         self.deviceID = try database.syncDeviceID()
         if database.isSyncCaptureEnabled, let path = try database.metaValue("sync_folder"), path.isEmpty == false {
             folder = URL(fileURLWithPath: path, isDirectory: true)
@@ -426,6 +426,11 @@ final class SyncEngine {
     }
 
     var isEnabled: Bool { folder != nil }
+
+    /// 重新接上已开启的同步文件夹（iPhone 上每次启动都要通过书签重新获得访问权限）
+    func resume(folder: URL) {
+        self.folder = folder
+    }
 
     /// 开启同步：记住文件夹，把已有数据加入待发送
     func enable(folder: URL) throws {
@@ -553,7 +558,7 @@ final class SyncEngine {
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         let info: [String: Any] = [
             "name": deviceName,
-            "platform": "macOS",
+            "platform": Platform.platformName,
             "app": AppInfo.version,
             "lastSync": TimeFormats.iso8601String(from: .now),
         ]

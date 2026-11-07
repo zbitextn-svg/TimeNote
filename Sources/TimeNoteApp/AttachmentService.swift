@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import Foundation
 import UniformTypeIdentifiers
 
@@ -34,6 +36,7 @@ struct AttachmentService {
         self.rootURL = rootURL
     }
 
+    #if os(macOS)
     func chooseImportURLs() -> [URL] {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image, .audio, .movie]
@@ -46,6 +49,7 @@ struct AttachmentService {
         }
         return panel.urls
     }
+    #endif
 
     func importFile(at sourceURL: URL, projectID: String) throws -> StoredAttachmentFile {
         let kind = try attachmentKind(for: sourceURL)
@@ -129,6 +133,7 @@ struct AttachmentService {
         )
     }
 
+    #if os(macOS)
     func openAttachment(relativePath: String) throws {
         let url = try appSupportRootURL().appendingPathComponent(relativePath)
         guard FileManager.default.fileExists(atPath: url.path) else {
@@ -138,6 +143,7 @@ struct AttachmentService {
             throw AttachmentServiceError.resolveFailed("系统未能打开该附件。")
         }
     }
+    #endif
 
     func attachmentURL(relativePath: String) throws -> URL {
         try appSupportRootURL().appendingPathComponent(relativePath)

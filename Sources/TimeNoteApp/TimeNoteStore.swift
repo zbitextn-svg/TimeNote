@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import AVFoundation
 import Foundation
 import SwiftUI
@@ -14,6 +18,11 @@ struct ToastMessage: Identifiable, Equatable {
     let text: String
     let style: Style
     let actionTitle: String?
+}
+
+extension Notification.Name {
+    /// 窗口失活/退出时通知视图层立即 flush 自身草稿（EntryRowView 等）
+    static let timeNoteFlushPendingEdits = Notification.Name("TimeNote.flushPendingEdits")
 }
 
 @MainActor
@@ -96,7 +105,9 @@ final class TimeNoteStore: ObservableObject {
     private var toastAction: (() -> Void)?
     private var toastDismissTask: Task<Void, Never>?
     private let exportService = ExportService()
+    #if os(macOS)
     private let windowService = WindowService()
+    #endif
     private var textAutosaveTasks: [String: Task<Void, Never>] = [:]
     private var textDraftBodies: [String: String] = [:]
     private var textDraftRevisions: [String: Int] = [:]
@@ -134,7 +145,9 @@ final class TimeNoteStore: ObservableObject {
             } catch {
                 appendStartupNotice("自动备份未完成：\(error.localizedDescription)")
             }
+            #if os(macOS)
             windowService.setAlwaysOnTop(isWindowPinned)
+            #endif
             #if DEBUG
             if ProcessInfo.processInfo.environment["TIMENOTE_DEMO_SEED"] == "1" {
                 try DemoData.seedIfNeeded(database)
@@ -446,7 +459,7 @@ final class TimeNoteStore: ObservableObject {
     func recallPreviousInput() {
         guard inputHistory.isEmpty == false else { return }
         if inputHistoryIndex == 0 {
-            NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .default)
+            Platform.haptic()
             return
         }
         let nextIndex = max((inputHistoryIndex ?? inputHistory.count) - 1, 0)
@@ -457,7 +470,7 @@ final class TimeNoteStore: ObservableObject {
     func recallNextInput() {
         guard inputHistory.isEmpty == false else { return }
         guard let inputHistoryIndex else {
-            NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .default)
+            Platform.haptic()
             entryInputText = ""
             return
         }
@@ -465,7 +478,7 @@ final class TimeNoteStore: ObservableObject {
         if nextIndex >= inputHistory.count {
             self.inputHistoryIndex = nil
             entryInputText = ""
-            NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .default)
+            Platform.haptic()
         } else {
             self.inputHistoryIndex = nextIndex
             entryInputText = inputHistory[nextIndex]
@@ -572,69 +585,35 @@ final class TimeNoteStore: ObservableObject {
         }
     }
 
-    func exportCurrentProject(format: ExportFormat) {
-        guard let project = selectedProject else { return }
-        guard format != .text else {
-            exportCurrentProject()
-            return
-        }
-        if format == .package {
-            exportProjectPackage(project)
-            return
-        }
-        flushPendingTextDrafts()
-        do {
-            let report = try makeReport(for: project)
-            let data: Data
-            switch format {
-            case .excel:
-                data = XLSXReportWriter.data(for: report)
-            case .pdf:
-                data = PDFReportWriter.data(for: report)
-            case .text, .package:
-                return
-            }
-            if let exportedURL = try exportService.export(data: data, format: format, suggestedFileName: "\(project.title) 场记单") {
-                showToast("已导出：\(exportedURL.lastPathComponent)", style: .success, actionTitle: "在访达中显示") {
-                    NSWorkspace.shared.activateFileViewerSelecting([exportedURL])
-                }
-            }
-        } catch {
-            transientError = error.localizedDescription
+    // MARK: - 导出
+
+    /// 导出文件的默认文件名（不含扩展名）
+    func exportFileBaseName(for project: Project, format: ExportFormat) -> String {
+        switch format {
+        case .text: return exportService.sanitizeFileName(project.title)
+        case .excel, .pdf: return exportService.sanitizeFileName("\(project.title) 场记单")
+        case .package: return exportService.sanitizeFileName("\(project.title) 场记资料")
         }
     }
 
-    /// 汇总导出场记单需要的数据（场记、文本标签、录音与转写）
-    func makeReport(for project: Project, exportedAt: Date = .now) throws -> ProjectReport {
-        let projectTabs = resolvedTabsSnapshot(for: project.id)
-        let entries = try projectTabs
-            .filter { $0.kind == .mainLog }
-            .flatMap { try database.fetchEntries(projectID: project.id, tabID: $0.id) }
-        let textSections = projectTabs
-            .filter { $0.kind == .text }
-            .map { ProjectReport.TextSection(title: $0.title, body: $0.body) }
-        let recordingSections = try database.fetchRecordings(projectID: project.id)
-            .sorted { $0.startedAt < $1.startedAt }
-            .map { ProjectReport.RecordingSection(recording: $0, segments: try database.fetchTranscriptSegments(recordingID: $0.id)) }
-            // 不导出没有声音也没有文字的空录音
-            .filter { $0.recording.status == .recording || $0.recording.durationMs >= 500 || $0.segments.isEmpty == false }
-        return ProjectReport(
-            projectTitle: project.title,
-            exportedAt: exportedAt,
-            entries: entries,
-            textSections: textSections,
-            recordings: recordingSections
-        )
-    }
-
-    /// 完整资料包：场记单（PDF、Excel、文本）+ 录音文字 + 原始录音，压缩成一个 .zip
-    private func exportProjectPackage(_ project: Project) {
+    /// 把当前项目按指定格式写到 `destination`（Mac 与 iPhone 共用）。资料包较大，在后台压缩。
+    /// 返回被跳过（正在录制）的录音段数。
+    @discardableResult
+    func writeExport(of project: Project, format: ExportFormat, to destination: URL) async throws -> Int {
         flushPendingTextDrafts()
-        guard let destination = exportService.chooseDestination(format: .package, suggestedFileName: "\(project.title) 场记资料") else {
-            return
-        }
-        do {
-            let report = try makeReport(for: project)
+        let report = try makeReport(for: project)
+        switch format {
+        case .text:
+            let content = projectTextExport(project, recordings: report.recordings)
+            try Data(content.utf8).write(to: destination, options: .atomic)
+            return 0
+        case .excel:
+            try XLSXReportWriter.data(for: report).write(to: destination, options: .atomic)
+            return 0
+        case .pdf:
+            try PDFReportWriter.data(for: report).write(to: destination, options: .atomic)
+            return 0
+        case .package:
             // 正在录制的录音文件还不完整，不放进资料包
             let sections = report.recordings.filter { $0.recording.status != .recording }
             let names = ProjectPackageBuilder.baseNames(for: sections.map(\.recording), sanitize: exportService.sanitizeFileName)
@@ -649,32 +628,89 @@ final class TimeNoteStore: ObservableObject {
                 }
             }
             let contents = ProjectPackageBuilder.Contents(
-                folderName: exportService.sanitizeFileName("\(project.title) 场记资料"),
+                folderName: exportFileBaseName(for: project, format: .package),
                 pdf: PDFReportWriter.data(for: report),
                 xlsx: XLSXReportWriter.data(for: report),
                 text: projectTextExport(project, recordings: report.recordings),
                 transcripts: transcripts,
                 audio: audio
             )
-            let skipped = report.recordings.count - sections.count
-            showToast(audio.isEmpty ? "正在打包…" : "正在打包（含 \(audio.count) 段录音）…", style: .info)
-            Task { @MainActor in
-                let result = await Task.detached(priority: .userInitiated) { () -> Result<Void, Error> in
-                    Result { try ProjectPackageBuilder.build(contents, at: destination) }
-                }.value
-                switch result {
-                case .success:
-                    let note = skipped > 0 ? "（正在录制的录音未包含）" : ""
-                    showToast("已导出资料包：\(destination.lastPathComponent)\(note)", style: .success, actionTitle: "在访达中显示") {
-                        NSWorkspace.shared.activateFileViewerSelecting([destination])
-                    }
-                case .failure(let error):
-                    transientError = "资料包导出失败：\(error.localizedDescription)"
-                }
-            }
-        } catch {
-            transientError = error.localizedDescription
+            let result = await Task.detached(priority: .userInitiated) { () -> Result<Void, Error> in
+                Result { try ProjectPackageBuilder.build(contents, at: destination) }
+            }.value
+            try result.get()
+            return report.recordings.count - sections.count
         }
+    }
+
+    /// 导出到临时目录（iPhone 上之后用系统分享发出去）
+    func exportToTemporaryFile(format: ExportFormat) async throws -> URL? {
+        guard let project = selectedProject else { return nil }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TimeNoteShare-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent(exportFileBaseName(for: project, format: format) + "." + format.fileExtension)
+        try await writeExport(of: project, format: format, to: url)
+        return url
+    }
+
+    #if os(macOS)
+    /// Mac：弹出保存面板，选好位置后导出
+    func exportCurrentProject(format: ExportFormat) {
+        guard let project = selectedProject else { return }
+        flushPendingTextDrafts()
+        guard let destination = exportService.chooseDestination(
+            format: format,
+            suggestedFileName: exportFileBaseName(for: project, format: format)
+        ) else { return }
+        if format == .package {
+            showToast("正在打包…", style: .info)
+        }
+        Task { @MainActor in
+            do {
+                let skipped = try await writeExport(of: project, format: format, to: destination)
+                let note = skipped > 0 ? "（正在录制的录音未包含）" : ""
+                showToast("已导出：\(destination.lastPathComponent)\(note)", style: .success, actionTitle: "在访达中显示") {
+                    Platform.reveal(destination)
+                }
+            } catch {
+                transientError = "导出失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    func exportCurrentProject() {
+        exportCurrentProject(format: .text)
+    }
+    #endif
+
+    /// 汇总导出场记单需要的数据（场记、文本标签、录音与转写）
+    func makeReport(for project: Project, exportedAt: Date = .now) throws -> ProjectReport {
+        let projectTabs = resolvedTabsSnapshot(for: project.id)
+        let entries = try projectTabs
+            .filter { $0.kind == .mainLog }
+            .flatMap { try database.fetchEntries(projectID: project.id, tabID: $0.id) }
+        let textSections = projectTabs
+            .filter { $0.kind == .text }
+            .map { ProjectReport.TextSection(title: $0.title, body: $0.body) }
+        let recordings: [Recording] = try database.fetchRecordings(projectID: project.id)
+            .sorted { $0.startedAt < $1.startedAt }
+        var recordingSections: [ProjectReport.RecordingSection] = []
+        for recording in recordings {
+            let segments = try database.fetchTranscriptSegments(recordingID: recording.id)
+            // 不导出没有声音也没有文字的空录音
+            let isEmpty = recording.status != .recording && recording.durationMs < 500 && segments.isEmpty
+            if isEmpty == false {
+                recordingSections.append(ProjectReport.RecordingSection(recording: recording, segments: segments))
+            }
+        }
+        return ProjectReport(
+            projectTitle: project.title,
+            exportedAt: exportedAt,
+            entries: entries,
+            textSections: textSections,
+            recordings: recordingSections
+        )
     }
 
     private func projectTextExport(_ project: Project, recordings: [ProjectReport.RecordingSection]) -> String {
@@ -691,20 +727,6 @@ final class TimeNoteStore: ObservableObject {
         )
     }
 
-    func exportCurrentProject() {
-        guard let project = selectedProject else { return }
-
-        do {
-            let recordings = try makeReport(for: project).recordings
-            let content = projectTextExport(project, recordings: recordings)
-            if let exportedURL = try exportService.export(content: content, suggestedFileName: project.title) {
-                showToast("已导出：\(exportedURL.lastPathComponent)", style: .success)
-            }
-        } catch {
-            transientError = error.localizedDescription
-        }
-    }
-
     func createManualBackup() {
         performDatabaseUpdate {
             if let backupURL = try database.createBackupIfNeeded(force: true, minimumInterval: 0) {
@@ -715,10 +737,12 @@ final class TimeNoteStore: ObservableObject {
         }
     }
 
+    #if os(macOS)
     func importAttachments() {
         let urls = attachmentService.chooseImportURLs()
         importAttachments(from: urls)
     }
+    #endif
 
     func importAttachments(from urls: [URL]) {
         guard let selectedProjectID else { return }
@@ -757,12 +781,13 @@ final class TimeNoteStore: ObservableObject {
     func revealAttachment(_ attachment: AttachmentItem) {
         do {
             let url = try attachmentService.attachmentURL(relativePath: attachment.relativePath)
-            NSWorkspace.shared.activateFileViewerSelecting([url])
+            Platform.reveal(url)
         } catch {
             transientError = error.localizedDescription
         }
     }
 
+    #if os(macOS)
     func openAttachment(_ attachment: AttachmentItem) {
         do {
             try attachmentService.openAttachment(relativePath: attachment.relativePath)
@@ -770,6 +795,7 @@ final class TimeNoteStore: ObservableObject {
             transientError = error.localizedDescription
         }
     }
+    #endif
 
     func deleteAttachment(_ attachment: AttachmentItem) {
         performDatabaseUpdate {
@@ -914,6 +940,7 @@ final class TimeNoteStore: ObservableObject {
         clearSearch()
     }
 
+    #if os(macOS)
     func attachWindow(_ window: NSWindow?) {
         windowService.attach(window: window)
         windowService.setAlwaysOnTop(isWindowPinned)
@@ -928,6 +955,7 @@ final class TimeNoteStore: ObservableObject {
         UserDefaults.standard.set(pinned, forKey: Self.windowPinnedDefaultsKey)
         windowService.setAlwaysOnTop(pinned)
     }
+    #endif
 
     private func reloadAll() throws {
         try reloadProjectCollections()
@@ -951,6 +979,15 @@ final class TimeNoteStore: ObservableObject {
         do {
             let engine = try SyncEngine(database: database, dataRoot: try attachmentService.appSupportRootURL())
             syncEngine = engine
+            #if os(iOS)
+            if engine.isEnabled {
+                if let folder = resolveSyncBookmark() {
+                    engine.resume(folder: folder)
+                } else {
+                    syncStatus.lastError = "无法访问同步文件夹，请在同步设置里重新选择"
+                }
+            }
+            #endif
             #if DEBUG
             // 开发调试：用环境变量直接指定同步文件夹（例如两个开发实例共用一个文件夹）
             if engine.isEnabled == false, let path = ProcessInfo.processInfo.environment["TIMENOTE_SYNC_FOLDER"], path.isEmpty == false {
@@ -967,6 +1004,7 @@ final class TimeNoteStore: ObservableObject {
         }
     }
 
+    #if os(macOS)
     func chooseSyncFolder() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -983,10 +1021,37 @@ final class TimeNoteStore: ObservableObject {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         enableSync(folder: url)
     }
+    #endif
+
+    #if os(iOS)
+    private static let syncBookmarkKey = "TimeNote.syncFolderBookmark"
+
+    /// iPhone：文件夹来自「文件」选择器，需要保存书签，下次启动时重新获得访问权限
+    private func saveSyncBookmark(for folder: URL) {
+        if let data = try? folder.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) {
+            UserDefaults.standard.set(data, forKey: Self.syncBookmarkKey)
+        }
+    }
+
+    private func resolveSyncBookmark() -> URL? {
+        guard let data = UserDefaults.standard.data(forKey: Self.syncBookmarkKey) else { return nil }
+        var isStale = false
+        guard let url = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &isStale) else {
+            return nil
+        }
+        _ = url.startAccessingSecurityScopedResource()
+        if isStale { saveSyncBookmark(for: url) }
+        return url
+    }
+    #endif
 
     func enableSync(folder: URL) {
         guard let syncEngine else { return }
         flushAllPendingEdits()
+        #if os(iOS)
+        _ = folder.startAccessingSecurityScopedResource()
+        saveSyncBookmark(for: folder)
+        #endif
         do {
             try syncEngine.enable(folder: folder)
             try reloadAll()
@@ -1003,6 +1068,9 @@ final class TimeNoteStore: ObservableObject {
         syncLoopTask = nil
         do {
             try syncEngine?.disable()
+            #if os(iOS)
+            UserDefaults.standard.removeObject(forKey: Self.syncBookmarkKey)
+            #endif
             updateSyncStatus()
             showToast("已停止同步，本机数据保留", style: .info)
         } catch {

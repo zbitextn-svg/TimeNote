@@ -1,6 +1,8 @@
 import AudioToolbox
 import AVFoundation
+#if os(macOS)
 import CoreAudio
+#endif
 import Foundation
 
 enum RecordingError: LocalizedError {
@@ -12,9 +14,17 @@ enum RecordingError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .microphoneDenied:
+            #if os(iOS)
+            return "没有麦克风权限。请到「设置 → 隐私与安全性 → 麦克风」中允许 TimeNote，然后再试一次。"
+            #else
             return "没有麦克风权限。请到「系统设置 → 隐私与安全性 → 麦克风」中允许 TimeNote，然后再试一次。"
+            #endif
         case .noInputDevice:
+            #if os(iOS)
+            return "现在没有可用的麦克风。"
+            #else
             return "这台 Mac 现在没有可用的麦克风（例如 Mac Studio、Mac mini 本身不带麦克风）。请连接 USB 话筒、带麦克风的耳机或声卡，然后再点「录音」。"
+            #endif
         case .engineFailed(let message):
             return "无法开始录音：\(message)"
         case .fileFailed(let message):
@@ -25,12 +35,30 @@ enum RecordingError: LocalizedError {
 
 // MARK: - 输入设备
 
+#if os(iOS)
+typealias AudioDeviceID = UInt32
+#endif
+
 struct AudioInputDevice: Identifiable, Hashable, Sendable {
     let id: AudioDeviceID
     let uid: String
     let name: String
 }
 
+#if os(iOS)
+/// iPhone：由系统决定使用哪个麦克风（内置、耳机、蓝牙），这里只判断有没有可用的输入
+enum AudioInputDevices {
+    static func all() -> [AudioInputDevice] {
+        AVAudioSession.sharedInstance().isInputAvailable
+            ? [AudioInputDevice(id: 0, uid: "builtin", name: "iPhone 麦克风")]
+            : []
+    }
+
+    static func defaultInputID() -> AudioDeviceID? {
+        AVAudioSession.sharedInstance().isInputAvailable ? 0 : nil
+    }
+}
+#else
 enum AudioInputDevices {
     /// 系统里所有带输入通道的设备（内建麦克风、USB 话筒、声卡等）
     static func all() -> [AudioInputDevice] {
@@ -97,6 +125,7 @@ enum AudioInputDevices {
         return value.takeRetainedValue() as String
     }
 }
+#endif
 
 // MARK: - 采集
 
@@ -151,8 +180,20 @@ final class AudioCapture: @unchecked Sendable {
 
     /// 开始采集并写入 `fileURL`（.caf）。`deviceID` 为 nil 时使用系统默认输入。
     func start(fileURL: URL, deviceID: AudioDeviceID?, onBuffer: @escaping BufferHandler) throws {
+        #if os(iOS)
+        // iPhone：录音期间切到「录音 + 播放」模式，锁屏后台也能继续录（需要 Info.plist 的 audio 后台模式）
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
+            try session.setActive(true)
+        } catch {
+            throw RecordingError.engineFailed(error.localizedDescription)
+        }
+        guard session.isInputAvailable else { throw RecordingError.noInputDevice }
+        #endif
         // 先确认有输入设备：没有麦克风时 AVAudioEngine 安装 tap 会抛出 Objective-C 异常，
         // Swift 无法捕获，应用会直接崩溃
+        #if os(macOS)
         let available = AudioInputDevices.all()
         if let deviceID {
             guard available.contains(where: { $0.id == deviceID }) else { throw RecordingError.noInputDevice }
@@ -162,7 +203,10 @@ final class AudioCapture: @unchecked Sendable {
             else { throw RecordingError.noInputDevice }
         }
 
+        #endif
+
         let input = engine.inputNode
+        #if os(macOS)
         if let deviceID, let unit = input.audioUnit {
             var device = deviceID
             let status = AudioUnitSetProperty(
@@ -177,6 +221,7 @@ final class AudioCapture: @unchecked Sendable {
                 throw RecordingError.engineFailed("无法切换到所选的输入设备（\(status)）")
             }
         }
+        #endif
 
         let inputFormat = input.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
@@ -238,6 +283,9 @@ final class AudioCapture: @unchecked Sendable {
         engine.stop()
         let duration = recordedDuration
         closeFile()
+        #if os(iOS)
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        #endif
         return duration
     }
 

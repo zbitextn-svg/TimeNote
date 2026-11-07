@@ -1,5 +1,9 @@
-import AppKit
 import Foundation
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
 /// 导出「场记单」所需的数据快照（与界面状态无关，便于测试）
 struct ProjectReport {
@@ -390,11 +394,11 @@ enum PDFReportWriter {
     private static let margin: CGFloat = 44
     private static let footerHeight: CGFloat = 24
 
-    private static let ink = NSColor(srgbRed: 0.14, green: 0.13, blue: 0.11, alpha: 1)
-    private static let secondaryInk = NSColor(srgbRed: 0.45, green: 0.42, blue: 0.38, alpha: 1)
-    private static let accentInk = NSColor(srgbRed: 0.66, green: 0.34, blue: 0.04, alpha: 1)
-    private static let rule = NSColor(srgbRed: 0.88, green: 0.85, blue: 0.80, alpha: 1)
-    private static let band = NSColor(srgbRed: 0.95, green: 0.93, blue: 0.90, alpha: 1)
+    private static let ink = Platform.color(red: 0.14, green: 0.13, blue: 0.11)
+    private static let secondaryInk = Platform.color(red: 0.45, green: 0.42, blue: 0.38)
+    private static let accentInk = Platform.color(red: 0.66, green: 0.34, blue: 0.04)
+    private static let rule = Platform.color(red: 0.88, green: 0.85, blue: 0.80)
+    private static let band = Platform.color(red: 0.95, green: 0.93, blue: 0.90)
 
     static func data(for report: ProjectReport) -> Data {
         let output = NSMutableData()
@@ -495,7 +499,11 @@ enum PDFReportWriter {
             // 翻转为左上角原点，方便自上而下排版
             context.translateBy(x: 0, y: PDFReportWriter.pageSize.height)
             context.scaleBy(x: 1, y: -1)
+            #if os(macOS)
             NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+            #else
+            UIGraphicsPushContext(context)
+            #endif
             pageNumber += 1
             pageOpen = true
             cursorY = PDFReportWriter.margin
@@ -504,7 +512,11 @@ enum PDFReportWriter {
         private mutating func endPage() {
             guard pageOpen else { return }
             drawFooter()
+            #if os(macOS)
             NSGraphicsContext.current = nil
+            #else
+            UIGraphicsPopContext()
+            #endif
             context.restoreGState()
             context.endPDFPage()
             pageOpen = false
@@ -520,7 +532,7 @@ enum PDFReportWriter {
         private func drawFooter() {
             let text = "\(report.projectTitle) · 第 \(pageNumber) 页"
             let attributed = NSAttributedString(string: text, attributes: [
-                .font: NSFont.systemFont(ofSize: 8),
+                .font: PlatformFont.systemFont(ofSize: 8),
                 .foregroundColor: PDFReportWriter.secondaryInk,
             ])
             let size = attributed.size()
@@ -531,11 +543,11 @@ enum PDFReportWriter {
 
         private mutating func drawTitleBlock() {
             let title = NSAttributedString(string: report.projectTitle, attributes: [
-                .font: NSFont.systemFont(ofSize: 20, weight: .semibold),
+                .font: PlatformFont.systemFont(ofSize: 20, weight: .semibold),
                 .foregroundColor: PDFReportWriter.ink,
             ])
             let titleHeight = height(of: title, width: contentWidth)
-            title.draw(with: CGRect(x: PDFReportWriter.margin, y: cursorY, width: contentWidth, height: titleHeight), options: [.usesLineFragmentOrigin])
+            title.draw(with: CGRect(x: PDFReportWriter.margin, y: cursorY, width: contentWidth, height: titleHeight), options: [.usesLineFragmentOrigin], context: nil)
             cursorY += titleHeight + 4
 
             var meta = ["场记单", "\(report.entries.count) 条场记"]
@@ -544,11 +556,11 @@ enum PDFReportWriter {
             }
             meta.append("导出于 \(TimeFormats.shortDateString(from: report.exportedAt)) \(TimeFormats.clockString(from: report.exportedAt))")
             let metaText = NSAttributedString(string: meta.joined(separator: "  ·  "), attributes: [
-                .font: NSFont.systemFont(ofSize: 9.5),
+                .font: PlatformFont.systemFont(ofSize: 9.5),
                 .foregroundColor: PDFReportWriter.secondaryInk,
             ])
             let metaHeight = height(of: metaText, width: contentWidth)
-            metaText.draw(with: CGRect(x: PDFReportWriter.margin, y: cursorY, width: contentWidth, height: metaHeight), options: [.usesLineFragmentOrigin])
+            metaText.draw(with: CGRect(x: PDFReportWriter.margin, y: cursorY, width: contentWidth, height: metaHeight), options: [.usesLineFragmentOrigin], context: nil)
             cursorY += metaHeight + 10
 
             fill(PDFReportWriter.rule, CGRect(x: PDFReportWriter.margin, y: cursorY, width: contentWidth, height: 1.2))
@@ -561,9 +573,9 @@ enum PDFReportWriter {
             fill(PDFReportWriter.band, rect)
             let text = NSAttributedString(
                 string: "\(TimeFormats.dayHeaderString(from: group.day))   \(group.entries.count) 条",
-                attributes: [.font: NSFont.systemFont(ofSize: 9.5, weight: .semibold), .foregroundColor: PDFReportWriter.ink]
+                attributes: [.font: PlatformFont.systemFont(ofSize: 9.5, weight: .semibold), .foregroundColor: PDFReportWriter.ink]
             )
-            text.draw(with: rect.insetBy(dx: 8, dy: 4), options: [.usesLineFragmentOrigin])
+            text.draw(with: rect.insetBy(dx: 8, dy: 4), options: [.usesLineFragmentOrigin], context: nil)
             cursorY += 24
         }
 
@@ -580,7 +592,7 @@ enum PDFReportWriter {
         private mutating func drawTimedRow(time: String, text: String, trailing: String?, trailingWidth: CGFloat) {
             let textWidth = contentWidth - timeColumnWidth - trailingWidth - 12
             let note = NSAttributedString(string: text, attributes: [
-                .font: NSFont.systemFont(ofSize: 10.5),
+                .font: PlatformFont.systemFont(ofSize: 10.5),
                 .foregroundColor: PDFReportWriter.ink,
                 .paragraphStyle: paragraphStyle(lineSpacing: 2),
             ])
@@ -589,23 +601,25 @@ enum PDFReportWriter {
             ensureSpace(rowHeight)
 
             let timeText = NSAttributedString(string: time, attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold),
+                .font: PlatformFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold),
                 .foregroundColor: PDFReportWriter.accentInk,
             ])
             timeText.draw(at: CGPoint(x: PDFReportWriter.margin + 4, y: cursorY + 4))
             let noteX = PDFReportWriter.margin + timeColumnWidth
             note.draw(
                 with: CGRect(x: noteX, y: cursorY + 3, width: textWidth, height: noteHeight + 2),
-                options: [.usesLineFragmentOrigin]
+                options: [.usesLineFragmentOrigin],
+                context: nil
             )
             if let trailing, trailing.isEmpty == false, trailingWidth > 0 {
                 let label = NSAttributedString(string: trailing, attributes: [
-                    .font: NSFont.monospacedDigitSystemFont(ofSize: 8.5, weight: .regular),
+                    .font: PlatformFont.monospacedDigitSystemFont(ofSize: 8.5, weight: .regular),
                     .foregroundColor: PDFReportWriter.secondaryInk,
                 ])
                 label.draw(
                     with: CGRect(x: PDFReportWriter.margin + contentWidth - trailingWidth, y: cursorY + 5, width: trailingWidth, height: 24),
-                    options: [.usesLineFragmentOrigin]
+                    options: [.usesLineFragmentOrigin],
+                    context: nil
                 )
             }
             cursorY += rowHeight
@@ -616,17 +630,17 @@ enum PDFReportWriter {
             ensureSpace(52)
             cursorY += 8
             let heading = NSAttributedString(string: title, attributes: [
-                .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+                .font: PlatformFont.systemFont(ofSize: 13, weight: .semibold),
                 .foregroundColor: PDFReportWriter.ink,
             ])
             let headingHeight = height(of: heading, width: contentWidth)
-            heading.draw(with: CGRect(x: PDFReportWriter.margin, y: cursorY, width: contentWidth, height: headingHeight), options: [.usesLineFragmentOrigin])
+            heading.draw(with: CGRect(x: PDFReportWriter.margin, y: cursorY, width: contentWidth, height: headingHeight), options: [.usesLineFragmentOrigin], context: nil)
             cursorY += headingHeight + 4
             fill(PDFReportWriter.rule, CGRect(x: PDFReportWriter.margin, y: cursorY, width: contentWidth, height: 0.8))
             cursorY += 8
         }
 
-        private mutating func drawParagraph(_ text: String, font: NSFont, color: NSColor) {
+        private mutating func drawParagraph(_ text: String, font: PlatformFont, color: PlatformColor) {
             let attributed = NSAttributedString(string: text, attributes: [
                 .font: font,
                 .foregroundColor: color,
@@ -636,7 +650,8 @@ enum PDFReportWriter {
             ensureSpace(paragraphHeight + 6)
             attributed.draw(
                 with: CGRect(x: PDFReportWriter.margin, y: cursorY, width: contentWidth, height: paragraphHeight + 2),
-                options: [.usesLineFragmentOrigin]
+                options: [.usesLineFragmentOrigin],
+                context: nil
             )
             cursorY += paragraphHeight + 6
         }
@@ -668,11 +683,12 @@ enum PDFReportWriter {
         private func height(of text: NSAttributedString, width: CGFloat) -> CGFloat {
             ceil(text.boundingRect(
                 with: CGSize(width: width, height: .greatestFiniteMagnitude),
-                options: [.usesLineFragmentOrigin, .usesFontLeading]
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                context: nil
             ).height)
         }
 
-        private func fill(_ color: NSColor, _ rect: CGRect) {
+        private func fill(_ color: PlatformColor, _ rect: CGRect) {
             context.setFillColor(color.cgColor)
             context.fill(rect)
         }

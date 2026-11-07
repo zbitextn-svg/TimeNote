@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import AVFoundation
 import Foundation
 
@@ -596,7 +598,7 @@ extension TimeNoteStore {
 
     func revealRecording(_ recording: Recording) {
         guard let url = try? attachmentService.attachmentURL(relativePath: recording.relativePath) else { return }
-        NSWorkspace.shared.activateFileViewerSelecting([url])
+        Platform.reveal(url)
     }
 
     /// 把一句转写插入主场记，时间为这句话说出的时刻
@@ -633,9 +635,7 @@ extension TimeNoteStore {
         let text = segments.map { segment in
             "\(TimeFormats.clockString(from: recording.startedAt.addingTimeInterval(segment.start))) \(segment.text)"
         }.joined(separator: "\n")
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
+        Platform.copyToPasteboard(text)
         showToast("已复制「\(recording.title)」的文字", style: .success)
     }
 
@@ -733,6 +733,13 @@ extension TimeNoteStore {
                     transientError = "找不到录音文件：\(url.lastPathComponent)"
                     return
                 }
+                #if os(iOS)
+                // iPhone：不在录音时切到播放模式（静音开关打开也能听到回放）
+                if recordingSession == nil {
+                    try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+                    try? AVAudioSession.sharedInstance().setActive(true)
+                }
+                #endif
                 let player = try AVAudioPlayer(contentsOf: url)
                 player.prepareToPlay()
                 audioPlayer = player

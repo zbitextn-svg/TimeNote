@@ -1,0 +1,345 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		CB0D139DBBEC8D7D561DECB1 /* AppInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5498F4E314817CBB7A6C825B /* AppInfo.swift */; };
+		99B45C630A362E610BF86A89 /* AppPaths.swift in Sources */ = {isa = PBXBuildFile; fileRef = 669A2A5DA42D71F30FD8AFB3 /* AppPaths.swift */; };
+		CBBC7E6C6326FB4DFAC8E645 /* AttachmentService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6314B48DE59933C6BC46A3A4 /* AttachmentService.swift */; };
+		D2E8B4A7F9301B3572BB0D51 /* DemoData.swift in Sources */ = {isa = PBXBuildFile; fileRef = C60A04BA25A84F45A038E82E /* DemoData.swift */; };
+		16831D0B8A056F3A7B759975 /* ExportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABB34B5B36C0CCD0C43EEDC1 /* ExportService.swift */; };
+		6255411A43B6CDA6292978A4 /* LiveTranscriber.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF74A7E5E3F738364714D671 /* LiveTranscriber.swift */; };
+		BBCF52B5C3548A20A37B5EE8 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F83A2F242F84BC87DBC3678 /* Models.swift */; };
+		77237E25399C0C7CB5CFBF62 /* Platform.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5455771DA4C1DF33993A424 /* Platform.swift */; };
+		09124A2FA5ED7D33C04CD976 /* RecordingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79FE32EB42AE2669950CD5E5 /* RecordingService.swift */; };
+		50EAC062DFA47ABF77C7F276 /* RecoveryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7613F4B5B6E8B28A6A96478 /* RecoveryService.swift */; };
+		6C5ED1B84DDA4E191039E70F /* ReportExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7704ADEB263F261149C76465 /* ReportExport.swift */; };
+		CAA0D699AC9CE2F11BA548B1 /* SQLiteDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFE4250F85ABCD4F0F6CEBAE /* SQLiteDatabase.swift */; };
+		F976033F61DE5E9C77C28C8E /* Sync.swift in Sources */ = {isa = PBXBuildFile; fileRef = C65DE4657468E1499C0348AB /* Sync.swift */; };
+		C6F5ECA855478F82804A91CD /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46D285F4553E4A9AA867A341 /* Theme.swift */; };
+		2D8CC29BD284CEEA6E662885 /* TimeNoteStore+Recording.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CDCC2215EA489C3F37F3435 /* TimeNoteStore+Recording.swift */; };
+		ECDE493E2CADB70ACBF1035F /* TimeNoteStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41C93B196CF835687CFA4090 /* TimeNoteStore.swift */; };
+		01014B70DF7CF50DAF7ACCC0 /* ExportAndSyncViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 659F943FF63DD0FB22D6AEB5 /* ExportAndSyncViews.swift */; };
+		AEA102062943CC65565F3323 /* MainLogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E988744F64B5D190121826AC /* MainLogView.swift */; };
+		FB8F4587F523E7148AF32628 /* ProjectListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A745683CB50603817F5A4560 /* ProjectListView.swift */; };
+		AC5B84B164710D6B43C5E904 /* ProjectScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51E8B720D4C15A29A1A3982C /* ProjectScreen.swift */; };
+		B03153913DB62DD6C57283A8 /* RecordingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49AA611C5B06328C7EFEAC5C /* RecordingsSheet.swift */; };
+		5AF7DD30D9F271E403782EF4 /* TimeNotePhoneApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 611F98A49AEADE9BABD8DC4B /* TimeNotePhoneApp.swift */; };
+		7AEB1A9F6C140D447B8CA7FE /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 02D5F40C1D3F74E620B865F4 /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		5498F4E314817CBB7A6C825B /* AppInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppInfo.swift; sourceTree = "<group>"; };
+		669A2A5DA42D71F30FD8AFB3 /* AppPaths.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPaths.swift; sourceTree = "<group>"; };
+		6314B48DE59933C6BC46A3A4 /* AttachmentService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentService.swift; sourceTree = "<group>"; };
+		C60A04BA25A84F45A038E82E /* DemoData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoData.swift; sourceTree = "<group>"; };
+		ABB34B5B36C0CCD0C43EEDC1 /* ExportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportService.swift; sourceTree = "<group>"; };
+		CF74A7E5E3F738364714D671 /* LiveTranscriber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTranscriber.swift; sourceTree = "<group>"; };
+		6F83A2F242F84BC87DBC3678 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		A5455771DA4C1DF33993A424 /* Platform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Platform.swift; sourceTree = "<group>"; };
+		79FE32EB42AE2669950CD5E5 /* RecordingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingService.swift; sourceTree = "<group>"; };
+		B7613F4B5B6E8B28A6A96478 /* RecoveryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecoveryService.swift; sourceTree = "<group>"; };
+		7704ADEB263F261149C76465 /* ReportExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportExport.swift; sourceTree = "<group>"; };
+		EFE4250F85ABCD4F0F6CEBAE /* SQLiteDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLiteDatabase.swift; sourceTree = "<group>"; };
+		C65DE4657468E1499C0348AB /* Sync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sync.swift; sourceTree = "<group>"; };
+		46D285F4553E4A9AA867A341 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		1CDCC2215EA489C3F37F3435 /* TimeNoteStore+Recording.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TimeNoteStore+Recording.swift"; sourceTree = "<group>"; };
+		41C93B196CF835687CFA4090 /* TimeNoteStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeNoteStore.swift; sourceTree = "<group>"; };
+		659F943FF63DD0FB22D6AEB5 /* ExportAndSyncViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportAndSyncViews.swift; sourceTree = "<group>"; };
+		E988744F64B5D190121826AC /* MainLogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainLogView.swift; sourceTree = "<group>"; };
+		A745683CB50603817F5A4560 /* ProjectListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectListView.swift; sourceTree = "<group>"; };
+		51E8B720D4C15A29A1A3982C /* ProjectScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectScreen.swift; sourceTree = "<group>"; };
+		49AA611C5B06328C7EFEAC5C /* RecordingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsSheet.swift; sourceTree = "<group>"; };
+		611F98A49AEADE9BABD8DC4B /* TimeNotePhoneApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeNotePhoneApp.swift; sourceTree = "<group>"; };
+		02D5F40C1D3F74E620B865F4 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		2F1FBF940A35CCBE9267417A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		F5BF48AA40CAD7891EB709FC /* TimeNote.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TimeNote.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		C18F88D444D8FE65E18D39E9 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		4EAE695AD1F489F78EA3E1C6 = {
+			isa = PBXGroup;
+			children = (
+				D36540CDAA07DF7F5828251E /* TimeNote */,
+				8103874AFE64A9368299E783 /* Shared */,
+				1D5F545FBA1B7116946BB4C6 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		D36540CDAA07DF7F5828251E /* TimeNote */ = {
+			isa = PBXGroup;
+			children = (
+				659F943FF63DD0FB22D6AEB5 /* ExportAndSyncViews.swift */,
+				E988744F64B5D190121826AC /* MainLogView.swift */,
+				A745683CB50603817F5A4560 /* ProjectListView.swift */,
+				51E8B720D4C15A29A1A3982C /* ProjectScreen.swift */,
+				49AA611C5B06328C7EFEAC5C /* RecordingsSheet.swift */,
+				611F98A49AEADE9BABD8DC4B /* TimeNotePhoneApp.swift */,
+				02D5F40C1D3F74E620B865F4 /* Assets.xcassets */,
+				2F1FBF940A35CCBE9267417A /* Info.plist */,
+			);
+			path = TimeNote;
+			sourceTree = "<group>";
+		};
+		8103874AFE64A9368299E783 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				5498F4E314817CBB7A6C825B /* AppInfo.swift */,
+				669A2A5DA42D71F30FD8AFB3 /* AppPaths.swift */,
+				6314B48DE59933C6BC46A3A4 /* AttachmentService.swift */,
+				C60A04BA25A84F45A038E82E /* DemoData.swift */,
+				ABB34B5B36C0CCD0C43EEDC1 /* ExportService.swift */,
+				CF74A7E5E3F738364714D671 /* LiveTranscriber.swift */,
+				6F83A2F242F84BC87DBC3678 /* Models.swift */,
+				A5455771DA4C1DF33993A424 /* Platform.swift */,
+				79FE32EB42AE2669950CD5E5 /* RecordingService.swift */,
+				B7613F4B5B6E8B28A6A96478 /* RecoveryService.swift */,
+				7704ADEB263F261149C76465 /* ReportExport.swift */,
+				EFE4250F85ABCD4F0F6CEBAE /* SQLiteDatabase.swift */,
+				C65DE4657468E1499C0348AB /* Sync.swift */,
+				46D285F4553E4A9AA867A341 /* Theme.swift */,
+				1CDCC2215EA489C3F37F3435 /* TimeNoteStore+Recording.swift */,
+				41C93B196CF835687CFA4090 /* TimeNoteStore.swift */,
+			);
+			name = Shared;
+			path = ../Sources/TimeNoteApp;
+			sourceTree = "<group>";
+		};
+		1D5F545FBA1B7116946BB4C6 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F5BF48AA40CAD7891EB709FC /* TimeNote.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		42AEFBAE01D2DFD981F7DA7D /* TimeNote */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E72C2A811C289FB1B9EE5CEE /* Build configuration list for PBXNativeTarget "TimeNote" */;
+			buildPhases = (
+				C4D5163706E5908DC9E032F3 /* Sources */,
+				C18F88D444D8FE65E18D39E9 /* Frameworks */,
+				4FDAD6DB49035FA75C21467D /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = TimeNote;
+			productName = TimeNote;
+			productReference = F5BF48AA40CAD7891EB709FC /* TimeNote.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		46F86FAA6BBF9AC94A7E4595 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2700;
+				LastUpgradeCheck = 2700;
+			};
+			buildConfigurationList = 0985CED81C66FCD6BC901AE2 /* Build configuration list for PBXProject "TimeNote" */;
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				"zh-Hans",
+				Base,
+			);
+			mainGroup = 4EAE695AD1F489F78EA3E1C6;
+			productRefGroup = 1D5F545FBA1B7116946BB4C6 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				42AEFBAE01D2DFD981F7DA7D /* TimeNote */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		4FDAD6DB49035FA75C21467D /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7AEB1A9F6C140D447B8CA7FE /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		C4D5163706E5908DC9E032F3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CB0D139DBBEC8D7D561DECB1 /* AppInfo.swift in Sources */,
+				99B45C630A362E610BF86A89 /* AppPaths.swift in Sources */,
+				CBBC7E6C6326FB4DFAC8E645 /* AttachmentService.swift in Sources */,
+				D2E8B4A7F9301B3572BB0D51 /* DemoData.swift in Sources */,
+				16831D0B8A056F3A7B759975 /* ExportService.swift in Sources */,
+				6255411A43B6CDA6292978A4 /* LiveTranscriber.swift in Sources */,
+				BBCF52B5C3548A20A37B5EE8 /* Models.swift in Sources */,
+				77237E25399C0C7CB5CFBF62 /* Platform.swift in Sources */,
+				09124A2FA5ED7D33C04CD976 /* RecordingService.swift in Sources */,
+				50EAC062DFA47ABF77C7F276 /* RecoveryService.swift in Sources */,
+				6C5ED1B84DDA4E191039E70F /* ReportExport.swift in Sources */,
+				CAA0D699AC9CE2F11BA548B1 /* SQLiteDatabase.swift in Sources */,
+				F976033F61DE5E9C77C28C8E /* Sync.swift in Sources */,
+				C6F5ECA855478F82804A91CD /* Theme.swift in Sources */,
+				2D8CC29BD284CEEA6E662885 /* TimeNoteStore+Recording.swift in Sources */,
+				ECDE493E2CADB70ACBF1035F /* TimeNoteStore.swift in Sources */,
+				01014B70DF7CF50DAF7ACCC0 /* ExportAndSyncViews.swift in Sources */,
+				AEA102062943CC65565F3323 /* MainLogView.swift in Sources */,
+				FB8F4587F523E7148AF32628 /* ProjectListView.swift in Sources */,
+				AC5B84B164710D6B43C5E904 /* ProjectScreen.swift in Sources */,
+				B03153913DB62DD6C57283A8 /* RecordingsSheet.swift in Sources */,
+				5AF7DD30D9F271E403782EF4 /* TimeNotePhoneApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		D48F58F8CA231B2301441318 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		6AFE22E70BE079CBB63426F8 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		41EC14BFA61A85B336E4F999 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TimeNote/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = TimeNote;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "TimeNote 需要使用麦克风来录制现场声音。";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "TimeNote 会在本机把录音转成文字，录音不会上传。";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.2.0;
+				OTHER_LDFLAGS = "-lsqlite3";
+				PRODUCT_BUNDLE_IDENTIFIER = com.frey.TimeNote.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		8668ED08E8535986A57FA16B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TimeNote/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = TimeNote;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "TimeNote 需要使用麦克风来录制现场声音。";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "TimeNote 会在本机把录音转成文字，录音不会上传。";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.2.0;
+				OTHER_LDFLAGS = "-lsqlite3";
+				PRODUCT_BUNDLE_IDENTIFIER = com.frey.TimeNote.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0985CED81C66FCD6BC901AE2 /* Build configuration list for PBXProject "TimeNote" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D48F58F8CA231B2301441318 /* Debug */,
+				6AFE22E70BE079CBB63426F8 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E72C2A811C289FB1B9EE5CEE /* Build configuration list for PBXNativeTarget "TimeNote" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				41EC14BFA61A85B336E4F999 /* Debug */,
+				8668ED08E8535986A57FA16B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
+}

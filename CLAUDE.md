@@ -18,6 +18,8 @@
 - RecordingService / LiveTranscriber / TimeNoteStore+Recording / RecordingViews：录音、本机转写、回放（注意事项见 README「录音开发注意事项」）。
 - ReportExport.swift：Excel、PDF 场记单与完整资料包（zip）。
 - Sync.swift / SyncViews.swift：共享文件夹同步（变更日志 + 触发器 + last-writer-wins），以后可替换为 CloudKit。
+- Platform.swift：Mac / iPhone 差异（颜色、字体、剪贴板、设备名等）。共用代码里与平台有关的地方用 #if os(macOS) 隔离。
+- iOS/TimeNote：iPhone 版界面，共用 Sources/TimeNoteApp 中除 ContentView、RecordingViews、SyncViews、TimeNoteApp、WindowService 以外的文件；Xcode 工程由 scripts/gen_ios_project.py 生成，增删文件后重新运行。修改共用代码后，Mac（swift build）和 iPhone（xcodebuild，见 README「iPhone 版」）都要编译通过。
 - Tests/TimeNoteAppTests：使用 Swift Testing。
 
 ## 开发流程
