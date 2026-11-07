@@ -76,6 +76,12 @@ struct TimeNoteApp: App {
 
                 Divider()
 
+                Button("同步设置…") {
+                    NotificationCenter.default.post(name: .timeNoteShowSyncSettings, object: nil)
+                }
+
+                Divider()
+
                 Button("立即备份") {
                     NotificationCenter.default.post(name: .timeNoteCreateBackup, object: nil)
                 }
@@ -118,6 +124,7 @@ extension Notification.Name {
     static let timeNoteCopyCurrentTab = Notification.Name("TimeNote.copyCurrentTab")
     static let timeNoteToggleRecording = Notification.Name("TimeNote.toggleRecording")
     static let timeNoteToggleRecordingPanel = Notification.Name("TimeNote.toggleRecordingPanel")
+    static let timeNoteShowSyncSettings = Notification.Name("TimeNote.showSyncSettings")
     /// 窗口失活/退出时通知视图层立即 flush 自身草稿（EntryRowView 等）
     static let timeNoteFlushPendingEdits = Notification.Name("TimeNote.flushPendingEdits")
 }

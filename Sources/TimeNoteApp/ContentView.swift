@@ -89,6 +89,9 @@ struct ContentView: View {
             } message: {
                 Text(pendingConfirmation?.message ?? "")
             }
+            .sheet(isPresented: $store.isSyncSettingsPresented) {
+                SyncSettingsView(store: store)
+            }
     }
 
     private var alertIsPresented: Binding<Bool> {
@@ -204,6 +207,8 @@ struct ContentView: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.textSecondary)
                 .help("新建项目（⌘N）")
+
+                SyncStatusButton(store: store)
 
                 Text(AppInfo.displayVersion)
                     .font(.caption2.monospacedDigit())
@@ -791,6 +796,9 @@ private struct MoreCommandHandlers: ViewModifier {
             }
             .onReceive(NotificationCenter.default.publisher(for: .timeNoteToggleRecordingPanel)) { _ in
                 store.isRecordingPanelPresented.toggle()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .timeNoteShowSyncSettings)) { _ in
+                store.isSyncSettingsPresented = true
             }
     }
 }

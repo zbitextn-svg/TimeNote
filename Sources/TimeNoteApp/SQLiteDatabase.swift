@@ -1151,6 +1151,8 @@ final class SQLiteDatabase {
             """
         )
 
+        try createSyncSchema()
+
         try execute("CREATE INDEX IF NOT EXISTS idx_projects_title ON projects(title);")
         try execute("CREATE INDEX IF NOT EXISTS idx_projects_updated_at ON projects(updated_at);")
         try execute("CREATE INDEX IF NOT EXISTS idx_tabs_project_sort ON tabs(project_id, sort_index);")
@@ -1176,7 +1178,7 @@ final class SQLiteDatabase {
         }
     }
 
-    private func execute(_ sql: String, bindings: [SQLiteValue] = []) throws {
+    func execute(_ sql: String, bindings: [SQLiteValue] = []) throws {
         let statement = try prepare(sql)
         defer { sqlite3_finalize(statement) }
 
@@ -1188,7 +1190,7 @@ final class SQLiteDatabase {
         }
     }
 
-    private func query<T>(
+    func query<T>(
         _ sql: String,
         bindings: [SQLiteValue] = [],
         transform: (SQLiteStatement) throws -> T
@@ -1371,6 +1373,8 @@ final class SQLiteDatabase {
                 result = sqlite3_bind_int(statement, parameterIndex, Int32(intValue))
             case .int64(let intValue):
                 result = sqlite3_bind_int64(statement, parameterIndex, sqlite3_int64(intValue))
+            case .double(let doubleValue):
+                result = sqlite3_bind_double(statement, parameterIndex, doubleValue)
             case .null:
                 result = sqlite3_bind_null(statement, parameterIndex)
             }
@@ -1467,6 +1471,7 @@ enum SQLiteValue {
     case text(String)
     case int(Int)
     case int64(Int64)
+    case double(Double)
     case null
 }
 

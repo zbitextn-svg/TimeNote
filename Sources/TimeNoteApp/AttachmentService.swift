@@ -158,7 +158,7 @@ struct AttachmentService {
         throw AttachmentServiceError.unsupportedFileType(sourceURL.lastPathComponent)
     }
 
-    private func appSupportRootURL() throws -> URL {
+    func appSupportRootURL() throws -> URL {
         if let rootURL {
             return rootURL
         }

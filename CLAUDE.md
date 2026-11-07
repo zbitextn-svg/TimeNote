@@ -17,6 +17,7 @@
 - AttachmentService / RecoveryService / ExportService / WindowService：对应服务。
 - RecordingService / LiveTranscriber / TimeNoteStore+Recording / RecordingViews：录音、本机转写、回放（注意事项见 README「录音开发注意事项」）。
 - ReportExport.swift：Excel、PDF 场记单与完整资料包（zip）。
+- Sync.swift / SyncViews.swift：共享文件夹同步（变更日志 + 触发器 + last-writer-wins），以后可替换为 CloudKit。
 - Tests/TimeNoteAppTests：使用 Swift Testing。
 
 ## 开发流程

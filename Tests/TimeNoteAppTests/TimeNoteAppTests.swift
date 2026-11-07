@@ -910,3 +910,159 @@ func emptyInterruptedRecordingsAreFoundForCleanup() throws {
 
     #expect(try database.fetchEmptyInterruptedRecordings().map(\.id) == [empty.id])
 }
+
+// MARK: - 共享文件夹同步
+
+@MainActor
+private struct SyncDevice {
+    let database: SQLiteDatabase
+    let engine: SyncEngine
+    let root: URL
+
+    init(name: String) throws {
+        root = try makeTemporaryDirectory()
+        database = try SQLiteDatabase(path: root.appendingPathComponent("timenote.sqlite"))
+        engine = try SyncEngine(database: database, dataRoot: root, deviceName: name)
+    }
+
+    func project(titled title: String) throws -> Project? {
+        try database.fetchProjects(includeArchived: true).first { $0.title == title }
+    }
+}
+
+@MainActor
+@Test
+func syncCopiesProjectsEntriesAndEditsBetweenDevices() throws {
+    let folder = try makeTemporaryDirectory()
+    let mac = try SyncDevice(name: "Mac")
+    let project = try mac.database.createProject(title: "《夏至》第 12 天")
+    let mainTab = try #require(try mac.database.fetchMainTab(projectID: project.id))
+    let entry = try #require(try mac.database.insertLogEntry(projectID: project.id, tabID: mainTab.id, recordedAt: .now, noteText: "24-1-1 NG"))
+
+    try mac.engine.enable(folder: folder)
+    #expect(try mac.engine.syncNow().sent > 0)
+
+    // 第二台设备加入：拿到已有数据，自己的空白默认项目不会同步出去
+    let phone = try SyncDevice(name: "iPhone")
+    try phone.engine.enable(folder: folder)
+    #expect(try phone.engine.syncNow().received > 0)
+    let received = try #require(try phone.project(titled: "《夏至》第 12 天"))
+    #expect(try phone.database.fetchEntries(projectID: received.id, tabID: mainTab.id).map(\.noteText) == ["24-1-1 NG"])
+    let macTitles = try mac.database.fetchProjects(includeArchived: true).map(\.title).sorted()
+    #expect(try phone.database.fetchProjects(includeArchived: true).map(\.title).sorted() == macTitles)
+    #expect(phone.engine.otherDeviceNames() == ["Mac"])
+
+    // 另一台设备上修改、新增，传回来
+    try phone.database.updateLogEntry(id: entry.id, recordedAt: entry.recordedAt, noteText: "24-1-1 OK")
+    let phoneTab = try #require(try phone.database.fetchMainTab(projectID: project.id))
+    try phone.database.insertLogEntry(projectID: project.id, tabID: phoneTab.id, recordedAt: .now, noteText: "转场")
+    try phone.engine.syncNow()
+    try mac.engine.syncNow()
+    let macEntries = try mac.database.fetchEntries(projectID: project.id, tabID: mainTab.id).map(\.noteText).sorted()
+    #expect(macEntries == ["24-1-1 OK", "转场"])
+
+    // 删除也会同步；Mac 自己的空白默认项目仍然只在 Mac 上
+    try mac.database.deleteLogEntry(id: entry.id)
+    try mac.engine.syncNow()
+    try phone.engine.syncNow()
+    #expect(try phone.database.fetchEntries(projectID: project.id, tabID: mainTab.id).map(\.noteText) == ["转场"])
+}
+
+@MainActor
+@Test
+func syncKeepsTheLatestEditWhenBothDevicesChangeTheSameRow() throws {
+    let folder = try makeTemporaryDirectory()
+    let a = try SyncDevice(name: "A")
+    let project = try a.database.createProject(title: "冲突测试")
+    let tab = try a.database.createTextTab(projectID: project.id)
+    try a.engine.enable(folder: folder)
+    try a.engine.syncNow()
+    let b = try SyncDevice(name: "B")
+    try b.engine.enable(folder: folder)
+    try b.engine.syncNow()
+
+    try a.database.updateTabBody(tabID: tab.id, body: "A 先改")
+    try a.engine.syncNow()
+    Thread.sleep(forTimeInterval: 0.01)
+    try b.database.updateTabBody(tabID: tab.id, body: "B 后改")
+    try b.engine.syncNow()
+    try a.engine.syncNow()
+    try b.engine.syncNow()
+
+    let bodyOnA = try a.database.fetchTabs(projectID: project.id).first { $0.id == tab.id }?.body
+    let bodyOnB = try b.database.fetchTabs(projectID: project.id).first { $0.id == tab.id }?.body
+    #expect(bodyOnA == "B 后改")
+    #expect(bodyOnB == "B 后改")
+}
+
+@MainActor
+@Test
+func syncWaitsForParentRowsThatArriveLater() throws {
+    let folder = try makeTemporaryDirectory()
+    let device = try SyncDevice(name: "接收方")
+    try device.engine.enable(folder: folder)
+
+    // 模拟另一台设备：先只写了场记（项目和标签的变更稍后才到）
+    let remote = folder.appendingPathComponent("devices/REMOTE", isDirectory: true)
+    try FileManager.default.createDirectory(at: remote, withIntermediateDirectories: true)
+    let encoder = JSONEncoder()
+    func line(_ event: SyncEvent) throws -> String { String(decoding: try encoder.encode(event), as: UTF8.self) + "\n" }
+    let at = "2026-11-07T10:00:00.000Z"
+    let entry = SyncEvent(device: "REMOTE", at: "2026-11-07T10:00:01.000Z", table: "log_entries", id: "E1", op: .upsert, row: [
+        "id": .text("E1"), "project_id": .text("P1"), "tab_id": .text("T1"), "recorded_at": .text(at),
+        "note_text": .text("先到的场记"), "created_at": .text(at), "updated_at": .text(at),
+    ])
+    try line(entry).write(to: remote.appendingPathComponent("journal-20261107.jsonl"), atomically: true, encoding: .utf8)
+    try device.engine.syncNow()
+    #expect(try device.database.fetchEntry(id: "E1") == nil)
+
+    let project = SyncEvent(device: "REMOTE", at: at, table: "projects", id: "P1", op: .upsert, row: [
+        "id": .text("P1"), "title": .text("远端项目"), "is_archived": .integer(0), "created_at": .text(at), "updated_at": .text(at), "archived_at": .null,
+    ])
+    let tab = SyncEvent(device: "REMOTE", at: at, table: "tabs", id: "T1", op: .upsert, row: [
+        "id": .text("T1"), "project_id": .text("P1"), "kind": .text("main_log"), "title": .text("主场记"), "sort_index": .integer(0),
+        "body": .text(""), "created_at": .text(at), "updated_at": .text(at),
+    ])
+    try line(project).write(to: remote.appendingPathComponent("journal-20261108.jsonl"), atomically: true, encoding: .utf8)
+    let handle = try FileHandle(forWritingTo: remote.appendingPathComponent("journal-20261108.jsonl"))
+    try handle.seekToEnd()
+    try handle.write(contentsOf: Data(try line(tab).utf8))
+    try handle.close()
+
+    try device.engine.syncNow()
+    #expect(try device.database.fetchEntry(id: "E1")?.noteText == "先到的场记")
+    #expect(try device.database.syncPendingEvents().isEmpty)
+}
+
+@MainActor
+@Test
+func syncCopiesRecordingFilesThroughTheSharedFolder() throws {
+    let folder = try makeTemporaryDirectory()
+    let mac = try SyncDevice(name: "Mac")
+    let project = try mac.database.createProject(title: "录音同步")
+    let path = "attachments/\(project.id)/recordings/R1.m4a"
+    let file = mac.root.appendingPathComponent(path)
+    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("audio".utf8).write(to: file)
+    let recording = try mac.database.insertRecording(id: "R1", projectID: project.id, title: "录音 1", relativePath: path, startedAt: .now, locale: "zh-CN")
+    try mac.database.finishRecording(id: recording.id, relativePath: path, durationMs: 1000, fileSize: 5, status: .finished)
+    try mac.database.insertTranscriptSegment(recordingID: recording.id, projectID: project.id, startMs: 0, endMs: 900, text: "开机")
+
+    try mac.engine.enable(folder: folder)
+    try mac.engine.syncNow()
+    let phone = try SyncDevice(name: "iPhone")
+    try phone.engine.enable(folder: folder)
+    let result = try phone.engine.syncNow()
+
+    #expect(result.mediaCopied == 1)
+    #expect(try Data(contentsOf: phone.root.appendingPathComponent(path)) == Data("audio".utf8))
+    #expect(try phone.database.fetchTranscriptSegments(recordingID: "R1").map(\.text) == ["开机"])
+}
+
+@Test
+func syncIsOffByDefaultAndDoesNotRecordChanges() throws {
+    let database = try makeTestDatabase()
+    _ = try database.createProject(title: "不同步")
+    #expect(database.isSyncCaptureEnabled == false)
+    #expect(try database.syncOutbox().isEmpty)
+}

@@ -70,6 +70,12 @@ final class TimeNoteStore: ObservableObject {
     @Published var transcribingRecordingIDs: Set<String> = []
     /// 电平、未定稿文字、播放进度等高频状态
     let live = LiveAudioState()
+
+    // MARK: 同步（逻辑见 Sync.swift）
+    @Published var syncStatus = SyncStatus()
+    @Published var isSyncSettingsPresented = false
+    var syncEngine: SyncEngine?
+    var syncLoopTask: Task<Void, Never>?
     /// 需要在转写列表中定位并高亮的句子
     @Published var highlightedSegmentID: String?
     @Published var inputDevices: [AudioInputDevice] = []
@@ -136,6 +142,7 @@ final class TimeNoteStore: ObservableObject {
             #endif
             try reloadAll()
             recoverUnfinishedRecordings()
+            setUpSync()
         } catch {
             fatalError("TimeNote 初始化失败：\(error.localizedDescription)")
         }
@@ -936,6 +943,110 @@ final class TimeNoteStore: ObservableObject {
         projects = try database.fetchProjects()
         archivedProjects = try database.fetchArchivedProjects()
         projectStats = try database.fetchEntryStats()
+    }
+
+    // MARK: - 同步
+
+    private func setUpSync() {
+        do {
+            let engine = try SyncEngine(database: database, dataRoot: try attachmentService.appSupportRootURL())
+            syncEngine = engine
+            #if DEBUG
+            // 开发调试：用环境变量直接指定同步文件夹（例如两个开发实例共用一个文件夹）
+            if engine.isEnabled == false, let path = ProcessInfo.processInfo.environment["TIMENOTE_SYNC_FOLDER"], path.isEmpty == false {
+                try engine.enable(folder: URL(fileURLWithPath: path, isDirectory: true))
+                try reloadAll()
+            }
+            #endif
+            updateSyncStatus()
+            if engine.isEnabled {
+                startSyncLoop()
+            }
+        } catch {
+            syncStatus.lastError = error.localizedDescription
+        }
+    }
+
+    func chooseSyncFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "用这个文件夹同步"
+        panel.message = "选择（或新建）一个放在 iCloud 云盘里的文件夹。所有要同步的设备都选同一个文件夹；要和同事协作，就在访达里把它共享给对方。"
+        let iCloudDrive = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
+        if FileManager.default.fileExists(atPath: iCloudDrive.path) {
+            panel.directoryURL = iCloudDrive
+        }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        enableSync(folder: url)
+    }
+
+    func enableSync(folder: URL) {
+        guard let syncEngine else { return }
+        flushAllPendingEdits()
+        do {
+            try syncEngine.enable(folder: folder)
+            try reloadAll()
+            updateSyncStatus()
+            startSyncLoop()
+            showToast("已开启同步：\(folder.lastPathComponent)", style: .success)
+        } catch {
+            transientError = "无法开启同步：\(error.localizedDescription)"
+        }
+    }
+
+    func disableSync() {
+        syncLoopTask?.cancel()
+        syncLoopTask = nil
+        do {
+            try syncEngine?.disable()
+            updateSyncStatus()
+            showToast("已停止同步，本机数据保留", style: .info)
+        } catch {
+            transientError = error.localizedDescription
+        }
+    }
+
+    private func startSyncLoop() {
+        syncLoopTask?.cancel()
+        syncLoopTask = Task { @MainActor [weak self] in
+            while Task.isCancelled == false {
+                self?.syncNow()
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+    }
+
+    /// 立即同步一次：发送本机变更、合并别的设备的变更、同步录音与附件文件
+    func syncNow() {
+        guard let syncEngine, syncEngine.isEnabled, syncStatus.isSyncing == false else { return }
+        syncStatus.isSyncing = true
+        defer { syncStatus.isSyncing = false }
+        // 正在编辑的文本先落盘，才能被记录为变更
+        flushPendingTextDrafts()
+        do {
+            let result = try syncEngine.syncNow()
+            syncStatus.lastSyncAt = .now
+            syncStatus.lastError = nil
+            if result.received > 0 || result.mediaCopied > 0 {
+                try reloadAll()
+            }
+        } catch {
+            syncStatus.lastError = error.localizedDescription
+        }
+        syncStatus.otherDevices = syncEngine.otherDeviceNames()
+    }
+
+    private func updateSyncStatus() {
+        syncStatus.isEnabled = syncEngine?.isEnabled ?? false
+        syncStatus.folderPath = syncEngine?.folder?.path
+        syncStatus.otherDevices = syncEngine?.otherDeviceNames() ?? []
+        if syncStatus.isEnabled == false {
+            syncStatus.lastSyncAt = nil
+        }
     }
 
     func refreshProjectStats() {

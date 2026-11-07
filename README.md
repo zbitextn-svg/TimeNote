@@ -14,6 +14,8 @@
 - 全局搜索（中文子串匹配，空格分隔多个关键词），包括录音转写的文字
 - 导出：文本（.txt）、Excel 场记单（.xlsx）、PDF 场记单（A4 排版）、**完整资料包**（.zip，含场记单、录音文字和原始录音）；
   录音文字会附在各种导出格式中
+- **同步**（开发中，未发布）：在 iCloud 云盘里选一个共享文件夹，多台 Mac（以及以后的 iPhone 版）和同事之间自动同步场记、文本标签、附件、录音与转写；
+  每 5 秒同步一次，同一条记录以最后修改的为准
 - 数据库备份与恢复、窗口置顶
 
 ### 快捷键
@@ -63,6 +65,15 @@ TIMENOTE_DATA_DIR=/tmp/timenote-dev swift run TimeNoteApp
 DEBUG 构建中再加上 `TIMENOTE_DEMO_SEED=1`，会在空数据库里写入一组演示数据。测试中的 `TimeNoteStore` 均使用临时目录，不会读写真实数据。
 
 `scripts/dev_watch.sh` 是一个本地监听脚本：检测到 `.dev/trigger` 变化后执行 build / test / run 等步骤，并以临时数据启动独立的 "TimeNote Dev" 应用（通过 `open` 启动，麦克风权限记在 TimeNote Dev 名下），便于远程协作调试。
+
+### 同步的实现（方案 B：共享文件夹）
+
+见 `Sources/TimeNoteApp/Sync.swift`。每台设备的数据仍在本地 SQLite；开启同步后，数据库触发器把本地变更写入 `sync_outbox`，
+同步时写成本设备的变更文件 `devices/<设备编号>/journal-日期.jsonl`（只追加、只有本设备写），再读取其他设备的变更文件合并到本地
+（按变更时间 last-writer-wins，缺少上级记录的变更暂存在 `sync_pending` 稍后重试）。附件与录音文件复制到共享文件夹的 `media/`。
+以后换成 iCloud（CloudKit）时只需要替换交换变更这一层。
+
+DEBUG 构建可用 `TIMENOTE_SYNC_FOLDER=<文件夹>` 直接开启同步，便于用两个数据目录在一台 Mac 上测试。
 
 ### 录音开发注意事项
 
