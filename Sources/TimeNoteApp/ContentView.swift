@@ -2086,8 +2086,8 @@ private struct TextTabEditor: View {
     /// 否则输入的标签名会跑进正文、重命名框也会被提前关闭。
     let allowsAutoFocus: Bool
     let focusRequest: Int
-    @State private var draftBody = ""
-    @FocusState private var editorFocused: Bool
+    @State private var characterCount = 0
+    @State private var autoFocusToken = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -2098,29 +2098,28 @@ private struct TextTabEditor: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary)
                 Spacer()
-                saveStatus
+                TextSaveStatusLabel(status: store.textSaveStatus)
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 10)
 
             Rectangle().fill(Theme.hairline).frame(height: 1)
 
-            TextEditor(text: Binding(
-                get: { draftBody },
-                set: {
-                    draftBody = $0
-                    store.updateCurrentTextTabBody($0)
+            // 用 AppKit 文本框：打字不经过整个窗口的刷新，输入法选字期间也不会被外部内容打断
+            TextTabTextView(
+                text: store.currentTextTabBody,
+                reloadToken: store.textTabReloadToken,
+                focusToken: focusRequest &+ autoFocusToken,
+                onChange: { newValue in
+                    store.updateCurrentTextTabBody(newValue)
+                    characterCount = newValue.count
                 }
-            ))
-            .font(Theme.bodyFont)
-            .lineSpacing(5)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .scrollContentBackground(.hidden)
-            .focused($editorFocused)
+            )
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
 
             HStack {
-                Text("\(draftBody.count) 字")
+                Text("\(characterCount) 字")
                     .monospacedDigit()
                 Spacer()
                 Text("自动保存")
@@ -2132,37 +2131,131 @@ private struct TextTabEditor: View {
         }
         .background(Theme.surface)
         .onAppear {
-            draftBody = store.currentTextTabBody
+            characterCount = store.currentTextTabBody.count
             if allowsAutoFocus {
-                editorFocused = true
+                autoFocusToken &+= 1
             }
+        }
+        .onChange(of: store.textTabReloadToken) { _, _ in
+            characterCount = store.currentTextTabBody.count
         }
         .onChange(of: store.selectedTabID) { _, _ in
-            draftBody = store.currentTextTabBody
             if allowsAutoFocus {
-                editorFocused = true
+                autoFocusToken &+= 1
             }
         }
-        .onChange(of: focusRequest) { _, _ in
-            editorFocused = true
+    }
+}
+
+/// 文本标签右上角的保存状态。只观察 TextSaveStatus，打字时不会让整个窗口重绘
+private struct TextSaveStatusLabel: View {
+    @ObservedObject var status: TextSaveStatus
+
+    var body: some View {
+        if status.hasUnsavedChanges {
+            Label("编辑中", systemImage: "pencil")
+                .font(.caption)
+                .foregroundStyle(Theme.textTertiary)
+        } else if let savedAt = status.savedAt {
+            Label("已保存 \(TimeFormats.clockString(from: savedAt))", systemImage: "checkmark")
+                .font(.caption)
+                .foregroundStyle(Theme.textSecondary)
         }
-        .onChange(of: store.currentTextTabBody) { _, newValue in
-            if draftBody != newValue {
-                draftBody = newValue
+    }
+}
+
+/// 文本标签正文编辑器（NSTextView 封装）。
+/// - 文字由编辑器自己持有；每次修改回调 onChange，store 只记草稿、不触发界面刷新
+/// - 输入法正在组字（有 marked text）时不回传，也不接受外部内容覆盖，避免中文输入被打断
+/// - reloadToken 变化时（切换标签、同步）才用外部内容替换
+private struct TextTabTextView: NSViewRepresentable {
+    let text: String
+    let reloadToken: Int
+    let focusToken: Int
+    let onChange: (String) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onChange: onChange)
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scrollView = NSTextView.scrollableTextView()
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.autohidesScrollers = true
+
+        guard let textView = scrollView.documentView as? NSTextView else { return scrollView }
+        textView.delegate = context.coordinator
+        textView.drawsBackground = false
+        textView.isRichText = false
+        textView.importsGraphics = false
+        textView.allowsUndo = true
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.isAutomaticSpellingCorrectionEnabled = false
+        textView.textContainerInset = NSSize(width: 6, height: 8)
+        textView.insertionPointColor = NSColor(Theme.accent)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 5
+        textView.defaultParagraphStyle = paragraph
+        textView.typingAttributes = [
+            .font: NSFont.systemFont(ofSize: 14),
+            .foregroundColor: NSColor.labelColor,
+            .paragraphStyle: paragraph,
+        ]
+        textView.font = .systemFont(ofSize: 14)
+        textView.textColor = .labelColor
+        context.coordinator.textView = textView
+        context.coordinator.replaceText(with: text)
+        context.coordinator.lastReloadToken = reloadToken
+        // 初次显示不自动聚焦；需要聚焦时外面会改 focusToken
+        context.coordinator.lastFocusToken = focusToken
+        return scrollView
+    }
+
+    func updateNSView(_ nsView: NSScrollView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.onChange = onChange
+        guard let textView = coordinator.textView else { return }
+
+        if coordinator.lastReloadToken != reloadToken, textView.hasMarkedText() == false {
+            coordinator.lastReloadToken = reloadToken
+            if textView.string != text {
+                coordinator.replaceText(with: text)
+            }
+        }
+
+        if coordinator.lastFocusToken != focusToken {
+            coordinator.lastFocusToken = focusToken
+            DispatchQueue.main.async {
+                textView.window?.makeFirstResponder(textView)
             }
         }
     }
 
-    @ViewBuilder
-    private var saveStatus: some View {
-        if store.currentTextTabIsSaving {
-            Label("正在保存", systemImage: "arrow.triangle.2.circlepath")
-                .font(.caption)
-                .foregroundStyle(Theme.textTertiary)
-        } else if let savedAt = store.currentTextTabLastSavedAt {
-            Label("已保存 \(TimeFormats.clockString(from: savedAt))", systemImage: "checkmark")
-                .font(.caption)
-                .foregroundStyle(Theme.textSecondary)
+    @MainActor
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var onChange: (String) -> Void
+        weak var textView: NSTextView?
+        var lastReloadToken = Int.min
+        var lastFocusToken = Int.min
+
+        init(onChange: @escaping (String) -> Void) {
+            self.onChange = onChange
+        }
+
+        func replaceText(with text: String) {
+            guard let textView else { return }
+            let attributes = textView.typingAttributes
+            textView.textStorage?.setAttributedString(NSAttributedString(string: text, attributes: attributes))
+            textView.setSelectedRange(NSRange(location: 0, length: 0))
+            textView.undoManager?.removeAllActions()
+        }
+
+        func textDidChange(_ notification: Notification) {
+            guard let textView, textView.hasMarkedText() == false else { return }
+            onChange(textView.string)
         }
     }
 }

@@ -1206,3 +1206,32 @@ func exportsShowFavorites() throws {
         try XLSXReportWriter.data(for: report).write(to: folder.appendingPathComponent("收藏样例.xlsx"))
     }
 }
+
+/// 一直在打字时，最多 2 秒左右也会保存一次（不会一直停在「编辑中」）
+@MainActor
+@Test
+func textTabSavesPeriodicallyWhileTypingContinuously() async throws {
+    let store = try makeIsolatedStore()
+    store.createProject()
+    let tabID = try #require(store.addTextTab())
+    let reloadsBefore = store.textTabReloadToken
+
+    var body = ""
+    for index in 0..<30 {
+        body += "字\(index)"
+        store.updateCurrentTextTabBody(body)
+        try await Task.sleep(for: .milliseconds(100))
+    }
+    // 打字不会触发「外部替换内容」
+    #expect(store.textTabReloadToken == reloadsBefore)
+    #expect(store.textSaveStatus.hasUnsavedChanges)
+    // 3 秒的连续输入里至少已经保存过一次
+    #expect(store.textSaveStatus.savedAt != nil)
+    let saved = try #require(try store.database.fetchTab(id: tabID).body)
+    #expect(saved.isEmpty == false)
+    #expect(body.hasPrefix(saved))
+
+    try await Task.sleep(for: .milliseconds(700))
+    #expect(store.textSaveStatus.hasUnsavedChanges == false)
+    #expect(try store.database.fetchTab(id: tabID).body == body)
+}

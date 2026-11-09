@@ -20,6 +20,13 @@ struct ToastMessage: Identifiable, Equatable {
     let actionTitle: String?
 }
 
+/// 当前文本标签的保存状态（单独发布，只让状态文字刷新）
+@MainActor
+final class TextSaveStatus: ObservableObject {
+    @Published var hasUnsavedChanges = false
+    @Published var savedAt: Date?
+}
+
 extension Notification.Name {
     /// 窗口失活/退出时通知视图层立即 flush 自身草稿（EntryRowView 等）
     static let timeNoteFlushPendingEdits = Notification.Name("TimeNote.flushPendingEdits")
@@ -40,7 +47,13 @@ final class TimeNoteStore: ObservableObject {
     }
     /// 当前这条场记的时间戳：用户开始输入的时刻，提交时使用；输入清空后重置。
     @Published private(set) var pendingEntryStartedAt: Date?
-    @Published var currentTextTabBody = ""
+    /// 当前文本标签的正文。打字时只更新这里、不发布变化：否则整个窗口每敲一个字都要重绘，
+    /// 中文输入法选字时容易卡住、丢字。切换标签或同步带来新内容时，通过 textTabReloadToken 通知编辑器重新载入。
+    private(set) var currentTextTabBody = ""
+    /// 当前文本标签的内容被外部替换（切换标签、同步、新建）时加一
+    @Published private(set) var textTabReloadToken = 0
+    /// 文本标签的保存状态单独发布，只刷新状态文字，不牵动整个窗口
+    let textSaveStatus = TextSaveStatus()
     @Published var highlightedEntryID: String?
     /// 主场记只显示收藏的场记（切换项目时恢复显示全部）
     @Published var showsFavoritesOnly = false
@@ -113,8 +126,9 @@ final class TimeNoteStore: ObservableObject {
     private var textAutosaveTasks: [String: Task<Void, Never>] = [:]
     private var textDraftBodies: [String: String] = [:]
     private var textDraftRevisions: [String: Int] = [:]
-    /// 发布出去，保存完成时界面能从"正在保存"刷新为"已保存"
-    @Published private var textTabSavedAt: [String: Date] = [:]
+    private var textTabSavedAt: [String: Date] = [:]
+    /// 每个文本标签这一轮未保存修改开始的时间：连续打字时最多隔 2 秒也会保存一次
+    private var textDraftStartedAt: [String: Date] = [:]
     private var inputHistory: [String] = []
     private var inputHistoryIndex: Int?
     private var searchTask: Task<Void, Never>?
@@ -122,7 +136,8 @@ final class TimeNoteStore: ObservableObject {
     private static let inputHistoryDefaultsPrefix = "TimeNote.inputHistory."
     private enum Timing {
         static let searchDebounce = Duration.milliseconds(220)
-        static let textTabAutosave = Duration.milliseconds(350)
+        static let textTabAutosave: TimeInterval = 0.35
+        static let textTabMaxUnsaved: TimeInterval = 2
         static let highlightDuration = Duration.seconds(1.6)
         static let toastDuration = Duration.seconds(3)
         static let undoToastDuration = Duration.seconds(6)
@@ -402,7 +417,7 @@ final class TimeNoteStore: ObservableObject {
             createdTabID = tab.id
             refreshCurrentProject()
             selectedTabID = tab.id
-            currentTextTabBody = tab.body
+            loadCurrentTextTabBody(tab.body)
         }
         return createdTabID
     }
@@ -461,9 +476,10 @@ final class TimeNoteStore: ObservableObject {
         }
         selectedTabID = id
         if let tab = selectedTab, tab.kind == .text {
-            currentTextTabBody = textDraftBodies[tab.id] ?? tab.body
+            loadCurrentTextTabBody(textDraftBodies[tab.id] ?? tab.body)
         } else {
             inputFocusNonce += 1
+            refreshTextSaveStatus()
         }
         refreshEntries()
     }
@@ -642,12 +658,42 @@ final class TimeNoteStore: ObservableObject {
     }
 
     func updateCurrentTextTabBody(_ body: String) {
+        guard body != currentTextTabBody else { return }
         currentTextTabBody = body
         guard let tab = selectedTab, tab.kind == .text else { return }
         textDraftBodies[tab.id] = body
+        if textDraftStartedAt[tab.id] == nil {
+            textDraftStartedAt[tab.id] = .now
+        }
         let revision = (textDraftRevisions[tab.id] ?? 0) + 1
         textDraftRevisions[tab.id] = revision
         scheduleTextAutosave(tabID: tab.id, body: body, revision: revision)
+        refreshTextSaveStatus()
+    }
+
+    /// 外部替换当前文本标签的内容（不是用户在编辑器里打字）
+    private func loadCurrentTextTabBody(_ body: String) {
+        currentTextTabBody = body
+        textTabReloadToken &+= 1
+        refreshTextSaveStatus()
+    }
+
+    private func refreshTextSaveStatus() {
+        let hasUnsaved: Bool
+        let savedAt: Date?
+        if let tab = selectedTab, tab.kind == .text {
+            hasUnsaved = textDraftBodies[tab.id] != nil || textAutosaveTasks[tab.id] != nil
+            savedAt = textTabSavedAt[tab.id]
+        } else {
+            hasUnsaved = false
+            savedAt = nil
+        }
+        if textSaveStatus.hasUnsavedChanges != hasUnsaved {
+            textSaveStatus.hasUnsavedChanges = hasUnsaved
+        }
+        if textSaveStatus.savedAt != savedAt {
+            textSaveStatus.savedAt = savedAt
+        }
     }
 
     func copyCurrentTab() {
@@ -947,6 +993,8 @@ final class TimeNoteStore: ObservableObject {
         }
         textAutosaveTasks.removeAll()
         textDraftBodies.removeAll()
+        textDraftStartedAt.removeAll()
+        refreshTextSaveStatus()
     }
 
     /// 立即 flush 单个文本标签的草稿到数据库（用于切标签场景）
@@ -962,6 +1010,8 @@ final class TimeNoteStore: ObservableObject {
         }
         textDraftBodies.removeValue(forKey: tabID)
         textDraftRevisions.removeValue(forKey: tabID)
+        textDraftStartedAt.removeValue(forKey: tabID)
+        refreshTextSaveStatus()
     }
 
     /// 保存成功后同步内存中的标签内容。
@@ -973,6 +1023,7 @@ final class TimeNoteStore: ObservableObject {
             tabs[index].body = body
         }
         textTabSavedAt[tabID] = .now
+        refreshTextSaveStatus()
     }
 
     /// 统一 flush 入口：flush 所有待保存草稿，并通知视图层 flush 各自的本地草稿
@@ -1261,7 +1312,7 @@ final class TimeNoteStore: ObservableObject {
             tabs = []
             entries = []
             selectedTabID = nil
-            currentTextTabBody = ""
+            loadCurrentTextTabBody("")
             inputHistory = []
             inputHistoryIndex = nil
             return
@@ -1282,7 +1333,10 @@ final class TimeNoteStore: ObservableObject {
                 selectedTabID = fallbackTabID
             }
             if let selectedTab, selectedTab.kind == .text {
-                currentTextTabBody = textDraftBodies[selectedTab.id] ?? selectedTab.body
+                let body = textDraftBodies[selectedTab.id] ?? selectedTab.body
+                if body != currentTextTabBody {
+                    loadCurrentTextTabBody(body)
+                }
             }
             refreshEntries()
         } catch {
@@ -1335,7 +1389,9 @@ final class TimeNoteStore: ObservableObject {
             textDraftBodies[tabID] = nil
             textDraftRevisions[tabID] = nil
             textTabSavedAt[tabID] = nil
+            textDraftStartedAt[tabID] = nil
         }
+        refreshTextSaveStatus()
     }
 
     private func resolvedTabsSnapshot(for projectID: String) -> [TabItem] {
@@ -1384,10 +1440,15 @@ final class TimeNoteStore: ObservableObject {
         UserDefaults.standard.set(inputHistory, forKey: inputHistoryDefaultsKey(projectID: selectedProjectID))
     }
 
+    /// 停止输入 0.35 秒后保存；一直在打字时，距离这一轮第一次修改最多 2 秒也会保存一次
     private func scheduleTextAutosave(tabID: String, body: String, revision: Int) {
         textAutosaveTasks[tabID]?.cancel()
+        let unsavedFor = Date().timeIntervalSince(textDraftStartedAt[tabID] ?? .now)
+        let delay = max(0, min(Timing.textTabAutosave, Timing.textTabMaxUnsaved - unsavedFor))
         textAutosaveTasks[tabID] = Task { @MainActor in
-            try? await Task.sleep(for: Timing.textTabAutosave)
+            if delay > 0 {
+                try? await Task.sleep(for: .seconds(delay))
+            }
             guard Task.isCancelled == false else { return }
             do {
                 try database.updateTabBody(tabID: tabID, body: body)
@@ -1396,16 +1457,21 @@ final class TimeNoteStore: ObservableObject {
                 let currentRevision = textDraftRevisions[tabID] ?? revision
                 if currentRevision == revision {
                     textDraftBodies.removeValue(forKey: tabID)
+                    textDraftStartedAt.removeValue(forKey: tabID)
                     markTextTabSaved(tabID: tabID, body: body)
+                    refreshTextSaveStatus()
                     return
                 }
 
+                // 保存期间又有新输入：从现在重新计时
+                textDraftStartedAt[tabID] = .now
                 if let latestBody = textDraftBodies[tabID] {
                     scheduleTextAutosave(tabID: tabID, body: latestBody, revision: currentRevision)
                 }
             } catch {
                 textAutosaveTasks[tabID] = nil
                 transientError = error.localizedDescription
+                refreshTextSaveStatus()
             }
         }
     }

@@ -235,9 +235,7 @@ struct TextTabEditor: View {
 
             HStack {
                 Spacer()
-                Text(saveStatus)
-                    .font(.caption2)
-                    .foregroundStyle(Theme.textTertiary)
+                PhoneTextSaveStatus(status: store.textSaveStatus)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
@@ -254,9 +252,21 @@ struct TextTabEditor: View {
         }
     }
 
-    private var saveStatus: String {
-        if store.currentTextTabIsSaving { return "正在保存…" }
-        if let saved = store.currentTextTabLastSavedAt { return "已保存 \(TimeFormats.clockString(from: saved))" }
+}
+
+/// 文本页保存状态（单独观察，打字时不刷新整页）
+struct PhoneTextSaveStatus: View {
+    @ObservedObject var status: TextSaveStatus
+
+    var body: some View {
+        Text(label)
+            .font(.caption2)
+            .foregroundStyle(Theme.textTertiary)
+    }
+
+    private var label: String {
+        if status.hasUnsavedChanges { return "编辑中" }
+        if let saved = status.savedAt { return "已保存 \(TimeFormats.clockString(from: saved))" }
         return "自动保存"
     }
 }
