@@ -91,10 +91,8 @@ enum DemoData {
 #endif
 
 #if DEBUG
-/// 演示数据里带 ★ 的算好条，带 NG 的算 NG
+/// 演示数据里带 ★ 的算收藏
 private func demoMark(_ text: String) -> EntryMark {
-    if text.contains("★") { return .good }
-    if text.contains("NG") { return .ng }
-    return .none
+    text.contains("★") ? .favorite : .none
 }
 #endif

@@ -1311,15 +1311,15 @@ private struct MainLogView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if store.goodTakeCount > 0 || store.showsGoodTakesOnly {
-                goodTakeFilterBar
+            if store.favoriteCount > 0 || store.showsFavoritesOnly {
+                favoriteFilterBar
             }
             ScrollViewReader { proxy in
                 ZStack(alignment: .bottomTrailing) {
                     if store.entries.isEmpty {
                         emptyState
-                    } else if store.showsGoodTakesOnly && store.goodTakeCount == 0 {
-                        noGoodTakesState
+                    } else if store.showsFavoritesOnly && store.favoriteCount == 0 {
+                        noFavoritesState
                     } else {
                         entryList
                     }
@@ -1432,49 +1432,52 @@ private struct MainLogView: View {
         scrolledAwayFromTop && store.displayedDayGroups.isEmpty == false
     }
 
-    private var goodTakeFilterBar: some View {
+    private var favoriteFilterBar: some View {
         HStack(spacing: 8) {
-            if store.showsGoodTakesOnly {
-                Text("只显示标为好条的场记")
+            if store.showsFavoritesOnly {
+                Text("只显示收藏的场记")
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
             }
             Spacer()
             Button {
                 withAnimation(.easeOut(duration: 0.18)) {
-                    store.showsGoodTakesOnly.toggle()
+                    store.showsFavoritesOnly.toggle()
                 }
             } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: store.showsGoodTakesOnly ? "star.fill" : "star")
-                    Text(store.showsGoodTakesOnly ? "显示全部" : "只看好条")
-                    Text("\(store.goodTakeCount)")
+                    Image(systemName: store.showsFavoritesOnly ? "star.fill" : "star")
+                    Text(store.showsFavoritesOnly ? "显示全部" : "只看收藏")
+                    Text("\(store.favoriteCount)")
                         .monospacedDigit()
-                        .foregroundStyle(store.showsGoodTakesOnly ? Color.white.opacity(0.85) : Theme.textTertiary)
+                        .foregroundStyle(store.showsFavoritesOnly ? Color.white.opacity(0.85) : Theme.textTertiary)
                 }
                 .font(.system(size: 11.5, weight: .semibold))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .foregroundStyle(store.showsGoodTakesOnly ? Color.white : Theme.accent)
-                .background(Capsule().fill(store.showsGoodTakesOnly ? Theme.accent : Theme.accentSoft))
+                .foregroundStyle(store.showsFavoritesOnly ? Color.white : Theme.accent)
+                .background(Capsule().fill(store.showsFavoritesOnly ? Theme.accent : Theme.accentSoft))
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .help(store.showsGoodTakesOnly ? "显示全部场记" : "只显示标为好条的场记")
+            .help(store.showsFavoritesOnly ? "显示全部场记" : "只显示收藏的场记")
         }
         .padding(.horizontal, compactLayout ? 10 : Theme.Spacing.pageHorizontal)
         .padding(.top, 8)
         .padding(.bottom, 2)
     }
 
-    private var noGoodTakesState: some View {
+    private var noFavoritesState: some View {
         VStack(spacing: 8) {
             Image(systemName: "star")
                 .font(.system(size: 26, weight: .light))
                 .foregroundStyle(Theme.textTertiary)
-            Text("还没有好条")
+            Text("还没有收藏的场记")
                 .font(.headline)
                 .foregroundStyle(Theme.textSecondary)
+            Text("点每条场记最左边的 ☆ 即可收藏")
+                .font(.caption)
+                .foregroundStyle(Theme.textTertiary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -1505,8 +1508,8 @@ private struct MainLogView: View {
                                 onDelete: {
                                     onDeleteEntry(entry)
                                 },
-                                onToggleMark: { mark in
-                                    store.toggleMark(mark, for: entry.id)
+                                onToggleFavorite: {
+                                    store.toggleFavorite(entry.id)
                                 }
                             )
                             .id(entry.id)
@@ -1763,7 +1766,7 @@ private struct EntryRowView: View {
     let onSave: (String, String) -> Void
     let onCopy: () -> Void
     let onDelete: () -> Void
-    let onToggleMark: (EntryMark) -> Void
+    let onToggleFavorite: () -> Void
 
     @State private var timeText: String
     @State private var noteText: String
@@ -1786,7 +1789,7 @@ private struct EntryRowView: View {
         onSave: @escaping (String, String) -> Void,
         onCopy: @escaping () -> Void,
         onDelete: @escaping () -> Void,
-        onToggleMark: @escaping (EntryMark) -> Void = { _ in }
+        onToggleFavorite: @escaping () -> Void = {}
     ) {
         self.entry = entry
         self.isHighlighted = isHighlighted
@@ -1796,7 +1799,7 @@ private struct EntryRowView: View {
         self.onSave = onSave
         self.onCopy = onCopy
         self.onDelete = onDelete
-        self.onToggleMark = onToggleMark
+        self.onToggleFavorite = onToggleFavorite
         _timeText = State(initialValue: TimeFormats.clockString(from: entry.recordedAt))
         _noteText = State(initialValue: entry.noteText)
     }
@@ -1804,6 +1807,15 @@ private struct EntryRowView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: compact ? 10 : 14) {
+                // 最左边的收藏星标：一直在那里，离正文远，不会误点进编辑；编辑中也能点
+                FavoriteStarButton(isFavorite: entry.mark == .favorite, isRowActive: isHovered || focusedField != nil) {
+                    onToggleFavorite()
+                }
+                .padding(.trailing, compact ? -6 : -8)
+                .alignmentGuide(.firstTextBaseline) { dimensions in
+                    dimensions[VerticalAlignment.center] + 5
+                }
+
                 TextField("HH:mm:ss", text: $timeText)
                     .textFieldStyle(.plain)
                     .font(Theme.timeFont)
@@ -1815,20 +1827,11 @@ private struct EntryRowView: View {
                         flushPendingSave(showErrors: true)
                     }
 
-                if entry.mark != .none {
-                    EntryMarkBadge(mark: entry.mark) {
-                        onToggleMark(entry.mark)
-                    }
-                    .alignmentGuide(.firstTextBaseline) { dimensions in
-                        dimensions[VerticalAlignment.center] + 4
-                    }
-                }
-
                 TextField("记录内容", text: $noteText, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(Theme.bodyFont)
-                    .fontWeight(entry.mark == .good ? .semibold : nil)
-                    .foregroundStyle(entry.mark == .ng ? Theme.textSecondary : Theme.textPrimary)
+                    .fontWeight(entry.mark == .favorite ? .semibold : nil)
+                    .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1...8)
                     .lineSpacing(2)
                     .focused($focusedField, equals: .note)
@@ -1836,23 +1839,8 @@ private struct EntryRowView: View {
                         scheduleNoteAutosave()
                     }
 
-                // 鼠标移到这一条上时出现的操作：好条、NG、回放、复制、删除
+                // 鼠标移到这一条上时出现的操作：回放、复制、删除
                 HStack(spacing: 1) {
-                    Button {
-                        onToggleMark(.good)
-                    } label: {
-                        Image(systemName: entry.mark == .good ? "star.fill" : "star")
-                    }
-                    .buttonStyle(HoverIconButtonStyle(tint: entry.mark == .good ? Theme.accent : Theme.textSecondary))
-                    .help(entry.mark == .good ? "取消好条" : "标为好条")
-                    Button {
-                        onToggleMark(.ng)
-                    } label: {
-                        Text("NG")
-                            .font(.system(size: 9.5, weight: .heavy))
-                    }
-                    .buttonStyle(HoverIconButtonStyle(tint: entry.mark == .ng ? Theme.textPrimary : Theme.textSecondary))
-                    .help(entry.mark == .ng ? "取消 NG" : "标为 NG")
                     if let onPlayRecording, let recordingLabel {
                         Button(action: onPlayRecording) {
                             Image(systemName: "play.circle")
@@ -1887,7 +1875,7 @@ private struct EntryRowView: View {
                 Label(validationError, systemImage: "exclamationmark.circle")
                     .font(.caption)
                     .foregroundStyle(Theme.danger)
-                    .padding(.leading, compact ? 78 : 82)
+                    .padding(.leading, compact ? 98 : 100)
             }
         }
         .padding(.horizontal, Theme.Spacing.rowHorizontal)
@@ -1909,11 +1897,8 @@ private struct EntryRowView: View {
         .accessibilityAction(named: "回放录音") {
             onPlayRecording?()
         }
-        .accessibilityAction(named: entry.mark == .good ? "取消好条" : "标为好条") {
-            onToggleMark(.good)
-        }
-        .accessibilityAction(named: entry.mark == .ng ? "取消 NG" : "标为 NG") {
-            onToggleMark(.ng)
+        .accessibilityAction(named: entry.mark == .favorite ? "取消收藏" : "收藏") {
+            onToggleFavorite()
         }
         .accessibilityAction(named: "复制这一条") {
             onCopy()
@@ -1928,11 +1913,8 @@ private struct EntryRowView: View {
                 }
                 Divider()
             }
-            Button(entry.mark == .good ? "取消好条" : "标为好条") {
-                onToggleMark(.good)
-            }
-            Button(entry.mark == .ng ? "取消 NG" : "标为 NG") {
-                onToggleMark(.ng)
+            Button(entry.mark == .favorite ? "取消收藏" : "收藏") {
+                onToggleFavorite()
             }
             Divider()
             Button("复制这一条") {
@@ -1977,8 +1959,8 @@ private struct EntryRowView: View {
         if focusedField != nil {
             return Theme.surface
         }
-        if entry.mark == .good {
-            return Theme.goodTake
+        if entry.mark == .favorite {
+            return Theme.favoriteRow
         }
         if isHovered {
             return Theme.hover
@@ -2067,29 +2049,32 @@ private struct ScrolledAwayFromTopDetector: ViewModifier {
     }
 }
 
-/// 场记前面的「好条」「NG」小标签；点一下取消
-private struct EntryMarkBadge: View {
-    let mark: EntryMark
-    let onClear: () -> Void
+/// 场记最左边的收藏星标。收藏后实心橙色；未收藏时是淡淡的空心星，鼠标移到这一条或正在编辑时更明显。
+/// 点击区域比图标大，容易点中。
+private struct FavoriteStarButton: View {
+    let isFavorite: Bool
+    let isRowActive: Bool
+    let action: () -> Void
+    @State private var isHovered = false
 
     var body: some View {
-        Button(action: onClear) {
-            HStack(spacing: 3) {
-                if mark == .good {
-                    Image(systemName: "star.fill")
-                        .font(.system(size: 8, weight: .bold))
-                }
-                Text(mark.label)
-                    .font(.system(size: 10, weight: .bold))
-            }
-            .foregroundStyle(mark == .good ? Color.white : Theme.textSecondary)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(mark == .good ? Theme.accent : Theme.surfaceMuted))
-            .fixedSize()
+        Button(action: action) {
+            Image(systemName: isFavorite ? "star.fill" : "star")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(isFavorite ? Theme.accent : Theme.textTertiary)
+                .opacity(isFavorite || isHovered ? 1 : (isRowActive ? 0.75 : 0.3))
+                .scaleEffect(isHovered ? 1.12 : 1)
+                .frame(width: 26, height: 26)
+                .background(
+                    Circle().fill(isHovered ? Theme.hover : Color.clear)
+                )
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("点击取消「\(mark.label)」")
+        .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: isHovered)
+        .help(isFavorite ? "取消收藏" : "收藏这一条")
+        .accessibilityLabel(isFavorite ? "取消收藏" : "收藏")
     }
 }
 

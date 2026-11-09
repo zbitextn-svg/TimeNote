@@ -34,13 +34,13 @@ struct ProjectReport {
         return ""
     }
 
-    /// 有没有任何标记（好条 / NG），决定是否显示「标记」列
-    var hasMarks: Bool {
-        entries.contains { $0.mark != .none }
+    /// 有没有收藏的场记，决定是否显示「收藏」列
+    var hasFavorites: Bool {
+        entries.contains { $0.mark == .favorite }
     }
 
-    var goodTakeCount: Int {
-        entries.filter { $0.mark == .good }.count
+    var favoriteCount: Int {
+        entries.filter { $0.mark == .favorite }.count
     }
 
     var hasRecordingColumn: Bool {
@@ -72,20 +72,19 @@ enum XLSXReportWriter {
     enum CellStyle {
         static let normal = 0
         static let header = 1
-        static let goodTake = 2
-        static let ngTake = 3
+        static let favorite = 2
     }
 
     static func sheets(for report: ProjectReport) -> [Sheet] {
         var sheets: [Sheet] = []
 
         let showsRecording = report.hasRecordingColumn
-        let showsMarks = report.hasMarks
+        let showsMarks = report.hasFavorites
         var header = ["日期", "时间"]
         var widths: [Double] = [12, 10]
         if showsMarks {
-            header.append("标记")
-            widths.append(7)
+            header.append("收藏")
+            widths.append(6)
         }
         header.append("内容")
         widths.append(showsRecording ? 70 : 80)
@@ -101,18 +100,14 @@ enum XLSXReportWriter {
                 TimeFormats.clockString(from: entry.recordedAt),
             ]
             if showsMarks {
-                row.append(entry.mark.label)
+                row.append(entry.mark == .favorite ? "★" : "")
             }
             row.append(entry.noteText)
             if showsRecording {
                 row.append(report.recordingLabel(for: entry))
             }
             logRows.append(row)
-            switch entry.mark {
-            case .good: logStyles.append(CellStyle.goodTake)
-            case .ng: logStyles.append(CellStyle.ngTake)
-            case .none: logStyles.append(CellStyle.normal)
-            }
+            logStyles.append(entry.mark == .favorite ? CellStyle.favorite : CellStyle.normal)
         }
         sheets.append(Sheet(name: "场记", columnWidths: widths, rows: logRows, rowStyles: logStyles))
 
@@ -215,18 +210,17 @@ enum XLSXReportWriter {
     /// 样式 0：普通（顶端对齐、自动换行）；样式 1：表头（加粗、浅底色）
     private static let styles = #"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#
         + #"<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">"#
-        + #"<fonts count="3"><font><sz val="11"/><name val="PingFang SC"/></font><font><b/><sz val="11"/><name val="PingFang SC"/></font>"#
-        + #"<font><sz val="11"/><color rgb="FF9A948C"/><name val="PingFang SC"/></font></fonts>"#
+        + #"<fonts count="2"><font><sz val="11"/><name val="PingFang SC"/></font><font><b/><sz val="11"/><name val="PingFang SC"/></font>"#
+        + #"</fonts>"#
         + #"<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>"#
         + #"<fill><patternFill patternType="solid"><fgColor rgb="FFF1EDE6"/><bgColor indexed="64"/></patternFill></fill>"#
         + #"<fill><patternFill patternType="solid"><fgColor rgb="FFFCEFC7"/><bgColor indexed="64"/></patternFill></fill></fills>"#
         + #"<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>"#
         + #"<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>"#
-        + #"<cellXfs count="4">"#
+        + #"<cellXfs count="3">"#
         + #"<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>"#
         + #"<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf>"#
         + #"<xf numFmtId="0" fontId="1" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>"#
-        + #"<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>"#
         + "</cellXfs>"
         + #"<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>"#
         + "</styleSheet>"
@@ -446,7 +440,7 @@ enum PDFReportWriter {
     private static let accentInk = Platform.color(red: 0.66, green: 0.34, blue: 0.04)
     private static let rule = Platform.color(red: 0.88, green: 0.85, blue: 0.80)
     private static let band = Platform.color(red: 0.95, green: 0.93, blue: 0.90)
-    private static let goodTakeBand = Platform.color(red: 0.99, green: 0.94, blue: 0.78)
+    private static let favoriteBand = Platform.color(red: 0.99, green: 0.94, blue: 0.78)
 
     static func data(for report: ProjectReport) -> Data {
         let output = NSMutableData()
@@ -599,8 +593,8 @@ enum PDFReportWriter {
             cursorY += titleHeight + 4
 
             var meta = ["场记单", "\(report.entries.count) 条场记"]
-            if report.goodTakeCount > 0 {
-                meta.append("好条 \(report.goodTakeCount) 条")
+            if report.favoriteCount > 0 {
+                meta.append("收藏 \(report.favoriteCount) 条")
             }
             if report.dateRangeText.isEmpty == false {
                 meta.append(report.dateRangeText)
@@ -640,26 +634,26 @@ enum PDFReportWriter {
             )
         }
 
-        /// 一行「时间 | 内容 | 右侧小字」，用于场记与录音文字。好条整行浅黄底、加「好条」字样；NG 灰字
+        /// 一行「时间 | 内容 | 右侧小字」，用于场记与录音文字。收藏的整行浅黄底、前面加 ★
         private mutating func drawTimedRow(time: String, text: String, trailing: String?, trailingWidth: CGFloat, mark: EntryMark = .none) {
             let textWidth = contentWidth - timeColumnWidth - trailingWidth - 12
             let note = NSMutableAttributedString()
-            if mark != .none {
-                note.append(NSAttributedString(string: "\(mark.label)  ", attributes: [
-                    .font: PlatformFont.systemFont(ofSize: 9.5, weight: .bold),
-                    .foregroundColor: mark == .good ? PDFReportWriter.accentInk : PDFReportWriter.secondaryInk,
+            if mark == .favorite {
+                note.append(NSAttributedString(string: "★ ", attributes: [
+                    .font: PlatformFont.systemFont(ofSize: 10, weight: .bold),
+                    .foregroundColor: PDFReportWriter.accentInk,
                 ]))
             }
             note.append(NSAttributedString(string: text, attributes: [
-                .font: PlatformFont.systemFont(ofSize: 10.5, weight: mark == .good ? .semibold : .regular),
-                .foregroundColor: mark == .ng ? PDFReportWriter.secondaryInk : PDFReportWriter.ink,
+                .font: PlatformFont.systemFont(ofSize: 10.5, weight: mark == .favorite ? .semibold : .regular),
+                .foregroundColor: PDFReportWriter.ink,
             ]))
             note.addAttribute(.paragraphStyle, value: paragraphStyle(lineSpacing: 2), range: NSRange(location: 0, length: note.length))
             let noteHeight = height(of: note, width: textWidth)
             let rowHeight = max(noteHeight, 14) + 8
             ensureSpace(rowHeight)
-            if mark == .good {
-                fill(PDFReportWriter.goodTakeBand, CGRect(x: PDFReportWriter.margin, y: cursorY, width: contentWidth, height: rowHeight))
+            if mark == .favorite {
+                fill(PDFReportWriter.favoriteBand, CGRect(x: PDFReportWriter.margin, y: cursorY, width: contentWidth, height: rowHeight))
             }
 
             let timeText = NSAttributedString(string: time, attributes: [

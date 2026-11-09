@@ -40,21 +40,20 @@ struct LogEntry: Identifiable, Equatable {
     var noteText: String
     let createdAt: Date
     let updatedAt: Date
-    /// 好条 / NG 标记
+    /// 收藏（★）
     var mark: EntryMark = .none
 }
 
-/// 场记标记。数据库 log_entries.mark：0 无、1 好条、2 NG
+/// 场记标记。数据库 log_entries.mark：0 无、1 收藏。
+/// （开发版曾用 2 表示 NG，已取消；读到 2 时按「无」处理）
 enum EntryMark: Int, CaseIterable, Sendable {
     case none = 0
-    case good = 1
-    case ng = 2
+    case favorite = 1
 
     var label: String {
         switch self {
         case .none: return ""
-        case .good: return "好条"
-        case .ng: return "NG"
+        case .favorite: return "收藏"
         }
     }
 
@@ -62,8 +61,7 @@ enum EntryMark: Int, CaseIterable, Sendable {
     var textPrefix: String {
         switch self {
         case .none: return ""
-        case .good: return "【好条】"
-        case .ng: return "【NG】"
+        case .favorite: return "★ "
         }
     }
 }

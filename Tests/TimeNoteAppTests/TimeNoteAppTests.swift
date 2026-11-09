@@ -1102,17 +1102,25 @@ func batchArchiveUnarchiveAndDeleteProjects() throws {
     #expect(remaining.contains(c))
 }
 
-// MARK: - V1.3：好条 / NG 标记、项目置顶
+// MARK: - V1.3：收藏、项目置顶
 
 @Test
 func oldDatabaseGainsMarkAndPinColumnsOnOpen() throws {
     let url = try makeTestDatabaseURL()
     var entryID = ""
+    var ngEntryID = ""
     do {
         let database = try SQLiteDatabase(path: url)
         let project = try database.createProject(title: "旧库项目")
         let mainTab = try #require(try database.fetchMainTab(projectID: project.id))
         entryID = try #require(try database.insertLogEntry(projectID: project.id, tabID: mainTab.id, recordedAt: .now, noteText: "旧条目")).id
+        ngEntryID = try #require(try database.insertLogEntry(projectID: project.id, tabID: mainTab.id, recordedAt: .now, noteText: "开发版标过 NG")).id
+        // 开发版曾用 2 表示 NG，打开时应清掉
+        try database.execute("UPDATE log_entries SET mark = 2 WHERE id = ?", bindings: [.text(ngEntryID)])
+    }
+    do {
+        let database = try SQLiteDatabase(path: url)
+        #expect(try database.fetchEntry(id: ngEntryID)?.mark == EntryMark.none)
         // 模拟 V1.2 的数据库：还没有这两列
         try database.execute("ALTER TABLE log_entries DROP COLUMN mark")
         try database.execute("ALTER TABLE projects DROP COLUMN pinned_at")
@@ -1121,34 +1129,32 @@ func oldDatabaseGainsMarkAndPinColumnsOnOpen() throws {
     let reopened = try SQLiteDatabase(path: url)
     let entry = try #require(try reopened.fetchEntry(id: entryID))
     #expect(entry.noteText == "旧条目")
-    #expect(entry.mark == .none)
+    #expect(entry.mark == EntryMark.none)
     #expect(try reopened.fetchProjects().contains { $0.title == "旧库项目" && $0.isPinned == false })
 
-    try reopened.setEntryMark(id: entryID, mark: .good)
-    #expect(try reopened.fetchEntry(id: entryID)?.mark == .good)
+    try reopened.setEntryMark(id: entryID, mark: .favorite)
+    #expect(try reopened.fetchEntry(id: entryID)?.mark == .favorite)
 }
 
 @MainActor
 @Test
-func toggleMarkFilterAndPinProjects() throws {
+func toggleFavoriteFilterAndPinProjects() throws {
     let store = try makeIsolatedStore()
     store.createProject()
     let first = try #require(store.selectedProjectID)
     store.entryInputText = "24-1-1 OK"
     store.submitMainLogEntry()
-    store.entryInputText = "24-1-2 NG"
+    store.entryInputText = "24-1-2"
     store.submitMainLogEntry()
     let ok = try #require(store.entries.first { $0.noteText == "24-1-1 OK" })
-    let ng = try #require(store.entries.first { $0.noteText == "24-1-2 NG" })
 
-    store.toggleMark(.good, for: ok.id)
-    store.toggleMark(.ng, for: ng.id)
-    #expect(store.goodTakeCount == 1)
-    store.showsGoodTakesOnly = true
+    store.toggleFavorite(ok.id)
+    #expect(store.favoriteCount == 1)
+    store.showsFavoritesOnly = true
     #expect(store.displayedDayGroups.flatMap(\.entries).map(\.id) == [ok.id])
-    // 再点一次同样的标记 = 取消
-    store.toggleMark(.good, for: ok.id)
-    #expect(store.goodTakeCount == 0)
+    // 再点一次 = 取消收藏
+    store.toggleFavorite(ok.id)
+    #expect(store.favoriteCount == 0)
     #expect(store.displayedDayGroups.isEmpty)
 
     // 置顶：排在进行中的最上面；归档时自动取消置顶
@@ -1160,7 +1166,7 @@ func toggleMarkFilterAndPinProjects() throws {
     #expect(store.projects.first?.isPinned == true)
     // 切换项目时恢复显示全部
     store.selectProject(id: first)
-    #expect(store.showsGoodTakesOnly == false)
+    #expect(store.showsFavoritesOnly == false)
     store.archiveProjects(ids: [first])
     store.unarchiveProjects(ids: [first])
     #expect(store.projects.first { $0.id == first }?.isPinned == false)
@@ -1168,36 +1174,35 @@ func toggleMarkFilterAndPinProjects() throws {
 
 @MainActor
 @Test
-func exportsShowGoodAndNGMarks() throws {
+func exportsShowFavorites() throws {
     var report = makeSampleReport()
     var entries = report.entries
-    entries[0].mark = .good
-    entries[1].mark = .ng
+    entries[0].mark = .favorite
     report = ProjectReport(projectTitle: report.projectTitle, exportedAt: report.exportedAt, entries: entries, textSections: report.textSections, recordings: report.recordings)
 
     let sheet = XLSXReportWriter.sheets(for: report)[0]
-    #expect(sheet.rows[0] == ["日期", "时间", "标记", "内容", "录音位置"])
-    #expect(sheet.rows[1][2] == "好条")
-    #expect(sheet.rows[2][2] == "NG")
-    #expect(sheet.rowStyles[1] == XLSXReportWriter.CellStyle.goodTake)
-    #expect(sheet.rowStyles[2] == XLSXReportWriter.CellStyle.ngTake)
+    #expect(sheet.rows[0] == ["日期", "时间", "收藏", "内容", "录音位置"])
+    #expect(sheet.rows[1][2] == "★")
+    #expect(sheet.rows[2][2] == "")
+    #expect(sheet.rowStyles[1] == XLSXReportWriter.CellStyle.favorite)
+    #expect(sheet.rowStyles[2] == XLSXReportWriter.CellStyle.normal)
 
     let text = ExportService().makeCurrentTabCopyContent(
         tab: TabItem(id: "t", projectID: "p", kind: .mainLog, title: "主场记", sortIndex: 0, body: ""),
         entries: entries
     )
-    #expect(text.contains("【好条】第1场"))
-    #expect(text.contains("【NG】演员忘词"))
+    #expect(text.contains("★ 第1场"))
+    #expect(text.contains("演员忘词") && text.contains("★ 演员忘词") == false)
 
     let pdf = PDFReportWriter.data(for: report)
     let document = try #require(PDFDocument(data: pdf))
-    #expect(document.string?.contains("好条 1 条") == true)
+    #expect(document.string?.contains("收藏 1 条") == true)
 
     // 设置 TIMENOTE_EXPORT_PREVIEW_DIR 时把样例文件写出来，便于人工查看排版
     if let directory = ProcessInfo.processInfo.environment["TIMENOTE_EXPORT_PREVIEW_DIR"] {
         let folder = URL(fileURLWithPath: directory, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try pdf.write(to: folder.appendingPathComponent("标记样例.pdf"))
-        try XLSXReportWriter.data(for: report).write(to: folder.appendingPathComponent("标记样例.xlsx"))
+        try pdf.write(to: folder.appendingPathComponent("收藏样例.pdf"))
+        try XLSXReportWriter.data(for: report).write(to: folder.appendingPathComponent("收藏样例.xlsx"))
     }
 }

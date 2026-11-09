@@ -42,8 +42,8 @@ final class TimeNoteStore: ObservableObject {
     @Published private(set) var pendingEntryStartedAt: Date?
     @Published var currentTextTabBody = ""
     @Published var highlightedEntryID: String?
-    /// 主场记只显示好条（切换项目时恢复显示全部）
-    @Published var showsGoodTakesOnly = false
+    /// 主场记只显示收藏的场记（切换项目时恢复显示全部）
+    @Published var showsFavoritesOnly = false
     @Published var highlightedAttachmentID: String?
     @Published var isAttachmentPanelPresented = false
     @Published var isExportPanelPresented = false
@@ -189,12 +189,12 @@ final class TimeNoteStore: ObservableObject {
 
     /// 按日期分组、最新在前，供主场记列表显示。
     var displayedDayGroups: [LogDayGroup] {
-        let visible = showsGoodTakesOnly ? entries.filter { $0.mark == .good } : entries
+        let visible = showsFavoritesOnly ? entries.filter { $0.mark == .favorite } : entries
         return visible.groupedByDay(newestFirst: true)
     }
 
-    var goodTakeCount: Int {
-        entries.filter { $0.mark == .good }.count
+    var favoriteCount: Int {
+        entries.filter { $0.mark == .favorite }.count
     }
 
     var selectedProjectStats: ProjectEntryStats? {
@@ -386,7 +386,7 @@ final class TimeNoteStore: ObservableObject {
         inputHistoryIndex = nil
         if selectedProjectID != id {
             stopPlayback()
-            showsGoodTakesOnly = false
+            showsFavoritesOnly = false
         }
         selectedProjectID = id
         inputHistory = loadInputHistory(projectID: id)
@@ -617,10 +617,10 @@ final class TimeNoteStore: ObservableObject {
         }
     }
 
-    /// 标记好条 / NG；再点一次同样的标记会取消
-    func toggleMark(_ mark: EntryMark, for entryID: String) {
+    /// 收藏 / 取消收藏一条场记
+    func toggleFavorite(_ entryID: String) {
         guard let index = entries.firstIndex(where: { $0.id == entryID }) else { return }
-        let newMark: EntryMark = entries[index].mark == mark ? .none : mark
+        let newMark: EntryMark = entries[index].mark == .favorite ? .none : .favorite
         performDatabaseUpdate {
             try database.setEntryMark(id: entryID, mark: newMark)
             entries[index].mark = newMark

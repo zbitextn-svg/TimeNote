@@ -1174,9 +1174,11 @@ final class SQLiteDatabase {
             """
         )
 
-        // V1.3 新增字段：场记的好条 / NG 标记、项目置顶。只加列，旧数据默认「无标记、不置顶」。
+        // V1.3 新增字段：场记收藏、项目置顶。只加列，旧数据默认「未收藏、不置顶」。
         try addColumnIfMissing(table: "log_entries", column: "mark", definition: "INTEGER NOT NULL DEFAULT 0")
         try addColumnIfMissing(table: "projects", column: "pinned_at", definition: "TEXT")
+        // 开发版曾用 mark = 2 表示 NG，已取消
+        try execute("UPDATE log_entries SET mark = 0 WHERE mark NOT IN (0, 1)")
 
         try createSyncSchema()
 
