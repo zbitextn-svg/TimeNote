@@ -117,6 +117,14 @@ package_dev_app() {
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>TimeNote 需要使用麦克风来录制现场声音。</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>TimeNote 会在本机把录音转成文字，录音不会上传。</string>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.frey.timenote.project-id</string>
+      <key>UTTypeDescription</key><string>TimeNote 项目</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+    </dict>
+  </array>
 </dict>
 </plist>
 PLIST

@@ -158,7 +158,7 @@ struct ExportService {
                 }
                 lines.append("—— \(TimeFormats.shortDateString(from: group.day)) ——")
             }
-            lines.append(contentsOf: group.entries.map { "\(TimeFormats.clockString(from: $0.recordedAt)) \($0.noteText)" })
+            lines.append(contentsOf: group.entries.map { "\(TimeFormats.clockString(from: $0.recordedAt)) \($0.mark.textPrefix)\($0.noteText)" })
         }
         return lines
     }

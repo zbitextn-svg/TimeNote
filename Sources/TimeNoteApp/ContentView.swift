@@ -12,6 +12,8 @@ struct ContentView: View {
     @State private var pendingConfirmation: PendingConfirmation?
     /// 侧边栏选中的项目（⌘ 点选 / ⇧ 连选可多选）；只选一个时就是当前打开的项目
     @State private var sidebarSelection: Set<String> = []
+    @State private var isArchiveDropTargeted = false
+    @State private var isActiveDropTargeted = false
     @FocusState private var renamingTabFocused: Bool
     @FocusState private var searchFieldFocused: Bool
     @Environment(\.scenePhase) private var scenePhase
@@ -158,7 +160,15 @@ struct ContentView: View {
                 // 分组标题做成普通的行（不用 Section 标题）：系统侧边栏的分组标题只有右侧小三角能折叠，
                 // 而且折叠状态由系统自己记，和这里的状态对不上
                 Section {
-                    SidebarSectionHeader(title: "进行中", systemImage: "folder", count: store.projects.count)
+                    SidebarSectionHeader(
+                        title: "进行中",
+                        systemImage: "folder",
+                        count: store.projects.count,
+                        isDropTargeted: isActiveDropTargeted
+                    )
+                    .onDrop(of: [Self.projectDragType], isTargeted: $isActiveDropTargeted) { providers in
+                        dropDraggedProjects(providers, archive: false)
+                    }
                     if store.projects.isEmpty {
                         Text("暂无项目")
                             .font(.callout)
@@ -170,26 +180,29 @@ struct ContentView: View {
                     }
                 }
 
-                if store.archivedProjects.isEmpty == false {
-                    Section {
-                        // 整行都可以点：展开 / 收起已归档
-                        Button {
-                            toggleArchivedSection()
-                        } label: {
-                            SidebarSectionHeader(
-                                title: "已归档",
-                                systemImage: "archivebox",
-                                count: store.archivedProjects.count,
-                                isExpanded: showsArchivedProjects
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .help(showsArchivedProjects ? "收起已归档项目" : "展开已归档项目")
+                // 没有归档项目时也显示标题：可以把项目拖到这里归档
+                Section {
+                    // 整行都可以点：展开 / 收起已归档
+                    Button {
+                        toggleArchivedSection()
+                    } label: {
+                        SidebarSectionHeader(
+                            title: "已归档",
+                            systemImage: "archivebox",
+                            count: store.archivedProjects.count,
+                            isExpanded: showsArchivedProjects,
+                            isDropTargeted: isArchiveDropTargeted
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .help(showsArchivedProjects ? "收起已归档项目（也可以把项目拖到这里归档）" : "展开已归档项目（也可以把项目拖到这里归档）")
+                    .onDrop(of: [Self.projectDragType], isTargeted: $isArchiveDropTargeted) { providers in
+                        dropDraggedProjects(providers, archive: true)
+                    }
 
-                        if showsArchivedProjects {
-                            ForEach(store.archivedProjects) { project in
-                                projectRow(project)
-                            }
+                    if showsArchivedProjects {
+                        ForEach(store.archivedProjects) { project in
+                            projectRow(project)
                         }
                     }
                 }
@@ -233,6 +246,8 @@ struct ContentView: View {
         .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
     }
 
+    static let projectDragType = UTType(exportedAs: "com.frey.timenote.project-id")
+
     private func projectRow(_ project: Project) -> some View {
         ProjectRowView(
             project: project,
@@ -240,6 +255,39 @@ struct ContentView: View {
             isRecording: store.recordingSession?.projectID == project.id
         )
         .tag(project.id)
+        // 用列表自带的拖动（itemProvider），不影响点击选中；多选时会一起拖动所有选中的项目
+        .itemProvider {
+            let provider = NSItemProvider()
+            let id = project.id
+            provider.registerDataRepresentation(forTypeIdentifier: Self.projectDragType.identifier, visibility: .ownProcess) { completion in
+                completion(Data(id.utf8), nil)
+                return nil
+            }
+            return provider
+        }
+    }
+
+    /// 把拖过来的项目放到「已归档」（归档）或「进行中」（恢复）
+    private func dropDraggedProjects(_ providers: [NSItemProvider], archive: Bool) -> Bool {
+        let typeID = Self.projectDragType.identifier
+        let matching = providers.filter { $0.hasItemConformingToTypeIdentifier(typeID) }
+        guard matching.isEmpty == false else { return false }
+        let collector = DroppedProjectIDs(expected: matching.count)
+        for provider in matching {
+            _ = provider.loadDataRepresentation(forTypeIdentifier: typeID) { data, _ in
+                let id = data.flatMap { String(data: $0, encoding: .utf8) }
+                Task { @MainActor in
+                    guard let ids = collector.add(id) else { return }
+                    if archive {
+                        store.archiveProjects(ids: ids)
+                    } else {
+                        store.unarchiveProjects(ids: ids)
+                    }
+                    resetSidebarSelection()
+                }
+            }
+        }
+        return true
     }
 
     /// 侧边栏右键菜单：右键的是已选中的多个项目时，对它们一起操作
@@ -249,6 +297,11 @@ struct ContentView: View {
         let active = targets.filter { $0.isArchived == false }
         let archived = targets.filter(\.isArchived)
         if targets.count == 1, let project = targets.first {
+            if project.isArchived == false {
+                Button(project.isPinned ? "取消置顶" : "置顶项目") {
+                    store.setProjectPinned(id: project.id, pinned: project.isPinned == false)
+                }
+            }
             Button("复制项目") {
                 store.selectProject(id: project.id)
                 store.duplicateSelectedProject()
@@ -381,9 +434,11 @@ struct ContentView: View {
             }
         } else {
             ContentUnavailableView {
-                Label("还没有项目", systemImage: "list.bullet.clipboard")
+                Label(store.archivedProjects.isEmpty ? "还没有项目" : "没有进行中的项目", systemImage: "list.bullet.clipboard")
             } description: {
-                Text("新建一个项目，就可以开始现场记录。")
+                Text(store.archivedProjects.isEmpty
+                    ? "新建一个项目，就可以开始现场记录。"
+                    : "已归档的项目在左侧「已归档」里，点开即可查看；也可以新建一个项目。")
             } actions: {
                 Button("新建项目") {
                     store.createProject()
@@ -392,6 +447,13 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.canvas.ignoresSafeArea())
+            .overlay(alignment: .top) {
+                // 例如把最后几个项目都归档后，仍然能看到「撤销」提示
+                ZStack {
+                    toastOverlay
+                }
+                .animation(.spring(duration: 0.3), value: store.toast?.id)
+            }
         }
     }
 
@@ -446,6 +508,11 @@ struct ContentView: View {
                 }
 
                 if let selectedProject = store.selectedProject {
+                    if selectedProject.isArchived == false {
+                        Button(selectedProject.isPinned ? "取消置顶" : "置顶项目") {
+                            store.setProjectPinned(id: selectedProject.id, pinned: selectedProject.isPinned == false)
+                        }
+                    }
                     if selectedProject.isArchived {
                         Button("恢复项目") {
                             store.unarchiveProject(id: selectedProject.id)
@@ -978,6 +1045,13 @@ private struct ProjectRowView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
+            if project.isPinned {
+                Image(systemName: "pin.fill")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .rotationEffect(.degrees(45))
+                    .help("已置顶")
+            }
             if isRecording {
                 Circle()
                     .fill(Theme.recording)
@@ -1007,6 +1081,8 @@ private struct SidebarSectionHeader: View {
     let count: Int
     /// nil 表示不可折叠
     var isExpanded: Bool?
+    /// 正在把项目拖到这里
+    var isDropTargeted = false
 
     var body: some View {
         HStack(spacing: 6) {
@@ -1033,6 +1109,15 @@ private struct SidebarSectionHeader: View {
         }
         .textCase(nil)
         .padding(.vertical, 4)
+        .padding(.horizontal, isDropTargeted ? 4 : 0)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(isDropTargeted ? Theme.accentSoft : Color.clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(isDropTargeted ? Theme.accent : Color.clear, lineWidth: 1.5)
+        )
         .contentShape(Rectangle())
     }
 }
@@ -1206,6 +1291,7 @@ private struct MainLogView: View {
     let onDeleteEntry: (LogEntry) -> Void
     @State private var visibleEntryIDs: Set<String> = []
     @State private var showJumpToLatestButton = false
+    @State private var scrolledAwayFromTop = false
     @State private var showSubmissionFeedback = false
     @State private var inputContentHeight: CGFloat = 38
     @State private var pendingScrollTarget: String?
@@ -1225,34 +1311,45 @@ private struct MainLogView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if store.goodTakeCount > 0 || store.showsGoodTakesOnly {
+                goodTakeFilterBar
+            }
             ScrollViewReader { proxy in
-                ZStack(alignment: .top) {
+                ZStack(alignment: .bottomTrailing) {
                     if store.entries.isEmpty {
                         emptyState
+                    } else if store.showsGoodTakesOnly && store.goodTakeCount == 0 {
+                        noGoodTakesState
                     } else {
                         entryList
                     }
 
-                    if showJumpToLatestButton, let latestID = store.latestEntry?.id {
+                    // 往下翻看旧记录时显示「回到最新」；有新记录记在看不见的位置时显示「有新记录」
+                    if showJumpToLatestButton || isScrolledAwayFromLatest {
                         Button {
                             withAnimation(.easeInOut(duration: 0.25)) {
-                                proxy.scrollTo(latestID, anchor: .center)
+                                proxy.scrollTo(Self.topAnchorID, anchor: .top)
                             }
                             showJumpToLatestButton = false
                         } label: {
-                            Label("有新记录", systemImage: "arrow.up")
-                                .font(.caption.weight(.semibold))
+                            Label(showJumpToLatestButton ? "有新记录" : "回到最新", systemImage: "arrow.up")
+                                .font(.system(size: 12, weight: .semibold))
                                 .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(Capsule().fill(Theme.accent))
-                                .foregroundStyle(.white)
-                                .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+                                .padding(.vertical, 7)
+                                .background(Capsule().fill(showJumpToLatestButton ? Theme.accent : Theme.surface))
+                                .overlay(Capsule().strokeBorder(showJumpToLatestButton ? Color.clear : Theme.hairline))
+                                .foregroundStyle(showJumpToLatestButton ? Color.white : Theme.textPrimary)
+                                .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
+                                .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
-                        .padding(.top, 10)
-                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .help("回到最上面的最新记录")
+                        .padding(.trailing, compactLayout ? 12 : 22)
+                        .padding(.bottom, 12)
+                        .transition(.scale(scale: 0.9).combined(with: .opacity))
                     }
                 }
+                .animation(.easeOut(duration: 0.18), value: isScrolledAwayFromLatest)
                 .onAppear {
                     // 从搜索结果跳转过来时，视图是新建的，onChange 不会触发，这里补一次定位
                     if let highlighted = store.highlightedEntryID {
@@ -1330,6 +1427,58 @@ private struct MainLogView: View {
 
     private static let topAnchorID = "timenote-log-top"
 
+    /// 列表已经往下翻、最新的记录不在视野里
+    private var isScrolledAwayFromLatest: Bool {
+        scrolledAwayFromTop && store.displayedDayGroups.isEmpty == false
+    }
+
+    private var goodTakeFilterBar: some View {
+        HStack(spacing: 8) {
+            if store.showsGoodTakesOnly {
+                Text("只显示标为好条的场记")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            Spacer()
+            Button {
+                withAnimation(.easeOut(duration: 0.18)) {
+                    store.showsGoodTakesOnly.toggle()
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: store.showsGoodTakesOnly ? "star.fill" : "star")
+                    Text(store.showsGoodTakesOnly ? "显示全部" : "只看好条")
+                    Text("\(store.goodTakeCount)")
+                        .monospacedDigit()
+                        .foregroundStyle(store.showsGoodTakesOnly ? Color.white.opacity(0.85) : Theme.textTertiary)
+                }
+                .font(.system(size: 11.5, weight: .semibold))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .foregroundStyle(store.showsGoodTakesOnly ? Color.white : Theme.accent)
+                .background(Capsule().fill(store.showsGoodTakesOnly ? Theme.accent : Theme.accentSoft))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help(store.showsGoodTakesOnly ? "显示全部场记" : "只显示标为好条的场记")
+        }
+        .padding(.horizontal, compactLayout ? 10 : Theme.Spacing.pageHorizontal)
+        .padding(.top, 8)
+        .padding(.bottom, 2)
+    }
+
+    private var noGoodTakesState: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "star")
+                .font(.system(size: 26, weight: .light))
+                .foregroundStyle(Theme.textTertiary)
+            Text("还没有好条")
+                .font(.headline)
+                .foregroundStyle(Theme.textSecondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     private var entryList: some View {
         let latestID = store.latestEntry?.id
         return ScrollView {
@@ -1355,6 +1504,9 @@ private struct MainLogView: View {
                                 },
                                 onDelete: {
                                     onDeleteEntry(entry)
+                                },
+                                onToggleMark: { mark in
+                                    store.toggleMark(mark, for: entry.id)
                                 }
                             )
                             .id(entry.id)
@@ -1377,6 +1529,7 @@ private struct MainLogView: View {
             .padding(.bottom, 16)
         }
         .scrollContentBackground(.hidden)
+        .modifier(ScrolledAwayFromTopDetector(isAway: $scrolledAwayFromTop, threshold: 120))
     }
 
     private var emptyState: some View {
@@ -1444,6 +1597,12 @@ private struct MainLogView: View {
                 }
                 .frame(height: min(max(inputContentHeight, 38), compactLayout ? 84 : 120))
                 .background(CardBackground(radius: Theme.Radius.medium))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous)
+                        .strokeBorder(store.pendingEntryStartedAt != nil ? Theme.accent.opacity(0.55) : Color.clear, lineWidth: 1.5)
+                        .allowsHitTesting(false)
+                )
+                .animation(.easeOut(duration: 0.15), value: store.pendingEntryStartedAt != nil)
 
                 Button {
                     store.submitMainLogEntry()
@@ -1514,39 +1673,54 @@ private struct MainLogView: View {
     }
 }
 
-/// 输入框左侧的时间：未输入时显示实时时钟，开始输入后锁定并高亮，点击可刷新为当前时间。
+/// 输入框左侧的时间：未输入时显示实时时钟；开始输入后锁定——橙色底、白字、锁图标，
+/// 一眼能看出「这条会记成这个时间」。点一下改为现在的时间。
 private struct TimeLockBadge: View {
     let lockedAt: Date?
     let compact: Bool
     let onReset: () -> Void
+    @State private var isHovered = false
 
     var body: some View {
         Button(action: onReset) {
-            HStack(spacing: 4) {
-                Image(systemName: lockedAt == nil ? "clock" : "lock.fill")
-                    .font(.system(size: 9, weight: .bold))
+            HStack(spacing: 5) {
+                Image(systemName: lockedAt == nil ? "clock" : (isHovered ? "arrow.clockwise" : "lock.fill"))
+                    .font(.system(size: 10, weight: .bold))
+                    .frame(width: 11)
                 if let lockedAt {
-                    Text(TimeFormats.clockString(from: lockedAt))
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(TimeFormats.clockString(from: lockedAt))
+                            .font(Theme.timeFont)
+                        if compact == false {
+                            Text(isHovered ? "点击改为现在" : "已锁定")
+                                .font(.system(size: 9, weight: .semibold))
+                                .opacity(0.85)
+                        }
+                    }
                 } else {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         Text(TimeFormats.clockString(from: context.date))
+                            .font(Theme.timeFont)
                     }
                 }
             }
-            .font(Theme.timeFont)
             .monospacedDigit()
-            .foregroundStyle(lockedAt == nil ? Theme.textTertiary : Theme.accent)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .foregroundStyle(lockedAt == nil ? Theme.textTertiary : Color.white)
+            .padding(.horizontal, 9)
+            .padding(.vertical, lockedAt == nil ? 5 : 4)
+            .frame(minHeight: 30)
             .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
-                    .fill(lockedAt == nil ? Color.clear : Theme.accentSoft)
+                RoundedRectangle(cornerRadius: Theme.Radius.small + 1, style: .continuous)
+                    .fill(lockedAt == nil ? Color.clear : Theme.accent)
             )
             .fixedSize()
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(lockedAt == nil)
-        .help(lockedAt == nil ? "开始输入时会锁定这一刻的时间" : "已锁定开始输入的时间，点击刷新为当前时间")
+        .onHover { isHovered = $0 && lockedAt != nil }
+        .animation(.easeOut(duration: 0.15), value: lockedAt == nil)
+        .help(lockedAt == nil ? "开始输入时会锁定这一刻的时间" : "这条场记会记成锁定的时间；点击改为现在的时间")
     }
 }
 
@@ -1589,6 +1763,7 @@ private struct EntryRowView: View {
     let onSave: (String, String) -> Void
     let onCopy: () -> Void
     let onDelete: () -> Void
+    let onToggleMark: (EntryMark) -> Void
 
     @State private var timeText: String
     @State private var noteText: String
@@ -1610,7 +1785,8 @@ private struct EntryRowView: View {
         onPlayRecording: (() -> Void)? = nil,
         onSave: @escaping (String, String) -> Void,
         onCopy: @escaping () -> Void,
-        onDelete: @escaping () -> Void
+        onDelete: @escaping () -> Void,
+        onToggleMark: @escaping (EntryMark) -> Void = { _ in }
     ) {
         self.entry = entry
         self.isHighlighted = isHighlighted
@@ -1620,6 +1796,7 @@ private struct EntryRowView: View {
         self.onSave = onSave
         self.onCopy = onCopy
         self.onDelete = onDelete
+        self.onToggleMark = onToggleMark
         _timeText = State(initialValue: TimeFormats.clockString(from: entry.recordedAt))
         _noteText = State(initialValue: entry.noteText)
     }
@@ -1638,10 +1815,20 @@ private struct EntryRowView: View {
                         flushPendingSave(showErrors: true)
                     }
 
+                if entry.mark != .none {
+                    EntryMarkBadge(mark: entry.mark) {
+                        onToggleMark(entry.mark)
+                    }
+                    .alignmentGuide(.firstTextBaseline) { dimensions in
+                        dimensions[VerticalAlignment.center] + 4
+                    }
+                }
+
                 TextField("记录内容", text: $noteText, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(Theme.bodyFont)
-                    .foregroundStyle(Theme.textPrimary)
+                    .fontWeight(entry.mark == .good ? .semibold : nil)
+                    .foregroundStyle(entry.mark == .ng ? Theme.textSecondary : Theme.textPrimary)
                     .lineLimit(1...8)
                     .lineSpacing(2)
                     .focused($focusedField, equals: .note)
@@ -1649,7 +1836,23 @@ private struct EntryRowView: View {
                         scheduleNoteAutosave()
                     }
 
-                HStack(spacing: 2) {
+                // 鼠标移到这一条上时出现的操作：好条、NG、回放、复制、删除
+                HStack(spacing: 1) {
+                    Button {
+                        onToggleMark(.good)
+                    } label: {
+                        Image(systemName: entry.mark == .good ? "star.fill" : "star")
+                    }
+                    .buttonStyle(HoverIconButtonStyle(tint: entry.mark == .good ? Theme.accent : Theme.textSecondary))
+                    .help(entry.mark == .good ? "取消好条" : "标为好条")
+                    Button {
+                        onToggleMark(.ng)
+                    } label: {
+                        Text("NG")
+                            .font(.system(size: 9.5, weight: .heavy))
+                    }
+                    .buttonStyle(HoverIconButtonStyle(tint: entry.mark == .ng ? Theme.textPrimary : Theme.textSecondary))
+                    .help(entry.mark == .ng ? "取消 NG" : "标为 NG")
                     if let onPlayRecording, let recordingLabel {
                         Button(action: onPlayRecording) {
                             Image(systemName: "play.circle")
@@ -1666,6 +1869,14 @@ private struct EntryRowView: View {
                     .help("删除这一条（可撤销）")
                 }
                 .buttonStyle(HoverIconButtonStyle())
+                .padding(.horizontal, 3)
+                .padding(.vertical, 2)
+                .background(
+                    Capsule()
+                        .fill(Theme.surface)
+                        .shadow(color: .black.opacity(0.08), radius: 3, y: 1)
+                )
+                .overlay(Capsule().strokeBorder(Theme.hairline).allowsHitTesting(false))
                 .opacity(isHovered && focusedField == nil ? 1 : 0)
                 .alignmentGuide(.firstTextBaseline) { dimensions in
                     dimensions[VerticalAlignment.center] + 4
@@ -1686,8 +1897,10 @@ private struct EntryRowView: View {
                 .fill(rowBackground)
         )
         .overlay(
+            // 只是描边，不能挡住下面的按钮（描边形状默认整块都会接收点击）
             RoundedRectangle(cornerRadius: Theme.Radius.medium - 2, style: .continuous)
                 .strokeBorder(focusedField != nil ? Theme.accent.opacity(0.35) : Color.clear, lineWidth: 1)
+                .allowsHitTesting(false)
         )
         .animation(.easeOut(duration: 0.18), value: isHighlighted)
         .onHover { hovering in
@@ -1695,6 +1908,12 @@ private struct EntryRowView: View {
         }
         .accessibilityAction(named: "回放录音") {
             onPlayRecording?()
+        }
+        .accessibilityAction(named: entry.mark == .good ? "取消好条" : "标为好条") {
+            onToggleMark(.good)
+        }
+        .accessibilityAction(named: entry.mark == .ng ? "取消 NG" : "标为 NG") {
+            onToggleMark(.ng)
         }
         .accessibilityAction(named: "复制这一条") {
             onCopy()
@@ -1709,6 +1928,13 @@ private struct EntryRowView: View {
                 }
                 Divider()
             }
+            Button(entry.mark == .good ? "取消好条" : "标为好条") {
+                onToggleMark(.good)
+            }
+            Button(entry.mark == .ng ? "取消 NG" : "标为 NG") {
+                onToggleMark(.ng)
+            }
+            Divider()
             Button("复制这一条") {
                 onCopy()
             }
@@ -1750,6 +1976,9 @@ private struct EntryRowView: View {
         }
         if focusedField != nil {
             return Theme.surface
+        }
+        if entry.mark == .good {
+            return Theme.goodTake
         }
         if isHovered {
             return Theme.hover
@@ -1796,6 +2025,71 @@ private struct EntryRowView: View {
         }
         validationError = nil
         onSave(timeText, noteText)
+    }
+}
+
+/// 收集一次拖放里的多个项目编号，全部读到后一次性返回
+@MainActor
+private final class DroppedProjectIDs {
+    private let expected: Int
+    private var received = 0
+    private var ids: [String] = []
+
+    init(expected: Int) {
+        self.expected = expected
+    }
+
+    /// 读到最后一个时返回全部编号，之前返回 nil
+    func add(_ id: String?) -> [String]? {
+        received += 1
+        if let id, ids.contains(id) == false {
+            ids.append(id)
+        }
+        return received == expected ? ids : nil
+    }
+}
+
+/// 滚动超过一定距离时把 isAway 设为 true（macOS 15 起有滚动位置接口；应用实际运行在 macOS 26）
+private struct ScrolledAwayFromTopDetector: ViewModifier {
+    @Binding var isAway: Bool
+    let threshold: CGFloat
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content.onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentOffset.y + geometry.contentInsets.top > threshold
+            } action: { _, newValue in
+                isAway = newValue
+            }
+        } else {
+            content
+        }
+    }
+}
+
+/// 场记前面的「好条」「NG」小标签；点一下取消
+private struct EntryMarkBadge: View {
+    let mark: EntryMark
+    let onClear: () -> Void
+
+    var body: some View {
+        Button(action: onClear) {
+            HStack(spacing: 3) {
+                if mark == .good {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 8, weight: .bold))
+                }
+                Text(mark.label)
+                    .font(.system(size: 10, weight: .bold))
+            }
+            .foregroundStyle(mark == .good ? Color.white : Theme.textSecondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(mark == .good ? Theme.accent : Theme.surfaceMuted))
+            .fixedSize()
+        }
+        .buttonStyle(.plain)
+        .help("点击取消「\(mark.label)」")
     }
 }
 

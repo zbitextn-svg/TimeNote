@@ -39,7 +39,7 @@ enum DemoData {
                     (14, 26, 52, "窗外施工噪音，暂停 1 分钟"),
                 ]
                 for row in rows {
-                    try database.insertLogEntry(projectID: interview.id, tabID: tab.id, recordedAt: at(yesterday, row.0, row.1, row.2), noteText: row.3)
+                    try database.insertLogEntry(projectID: interview.id, tabID: tab.id, recordedAt: at(yesterday, row.0, row.1, row.2), noteText: row.3, mark: demoMark(row.3))
                 }
             }
 
@@ -52,7 +52,7 @@ enum DemoData {
                 (16, 58, 20, "23-4-1 NG，女主台词卡住"),
             ]
             for row in yesterdayRows {
-                try database.insertLogEntry(projectID: main.id, tabID: mainTab.id, recordedAt: at(yesterday, row.0, row.1, row.2), noteText: row.3)
+                try database.insertLogEntry(projectID: main.id, tabID: mainTab.id, recordedAt: at(yesterday, row.0, row.1, row.2), noteText: row.3, mark: demoMark(row.3))
             }
             let todayRows: [(Int, Int, Int, String)] = [
                 (8, 2, 15, "开机，天气晴，顺光"),
@@ -68,7 +68,7 @@ enum DemoData {
                 (10, 31, 18, "25-1-1 OK，道具自行车链条需要检查"),
             ]
             for row in todayRows {
-                try database.insertLogEntry(projectID: main.id, tabID: mainTab.id, recordedAt: at(today, row.0, row.1, row.2), noteText: row.3)
+                try database.insertLogEntry(projectID: main.id, tabID: mainTab.id, recordedAt: at(today, row.0, row.1, row.2), noteText: row.3, mark: demoMark(row.3))
             }
 
             let shotList = try database.createTextTab(projectID: main.id, title: "镜头表")
@@ -87,5 +87,14 @@ enum DemoData {
             _ = try database.createTextTab(projectID: main.id, title: "道具与服装")
         }
     }
+}
+#endif
+
+#if DEBUG
+/// 演示数据里带 ★ 的算好条，带 NG 的算 NG
+private func demoMark(_ text: String) -> EntryMark {
+    if text.contains("★") { return .good }
+    if text.contains("NG") { return .ng }
+    return .none
 }
 #endif

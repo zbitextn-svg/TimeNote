@@ -79,15 +79,15 @@ final class SQLiteDatabase {
     func fetchProjects(includeArchived: Bool = false) throws -> [Project] {
         let sql = includeArchived
             ? """
-              SELECT id, title, is_archived, created_at, updated_at, archived_at
+              SELECT id, title, is_archived, created_at, updated_at, archived_at, pinned_at
               FROM projects
-              ORDER BY created_at DESC, rowid DESC
+              ORDER BY is_archived, (pinned_at IS NULL), pinned_at DESC, created_at DESC, rowid DESC
               """
             : """
-              SELECT id, title, is_archived, created_at, updated_at, archived_at
+              SELECT id, title, is_archived, created_at, updated_at, archived_at, pinned_at
               FROM projects
               WHERE is_archived = 0
-              ORDER BY created_at DESC, rowid DESC
+              ORDER BY (pinned_at IS NULL), pinned_at DESC, created_at DESC, rowid DESC
               """
 
         return try query(sql) { statement in
@@ -97,7 +97,8 @@ final class SQLiteDatabase {
                 isArchived: statement.int(at: 2) == 1,
                 createdAt: statement.date(at: 3),
                 updatedAt: statement.date(at: 4),
-                archivedAt: statement.optionalDate(at: 5)
+                archivedAt: statement.optionalDate(at: 5),
+                pinnedAt: statement.optionalDate(at: 6)
             )
         }
     }
@@ -105,7 +106,7 @@ final class SQLiteDatabase {
     func fetchArchivedProjects() throws -> [Project] {
         try query(
             """
-            SELECT id, title, is_archived, created_at, updated_at, archived_at
+            SELECT id, title, is_archived, created_at, updated_at, archived_at, pinned_at
             FROM projects
             WHERE is_archived = 1
             ORDER BY archived_at DESC, updated_at DESC
@@ -117,7 +118,8 @@ final class SQLiteDatabase {
                 isArchived: statement.int(at: 2) == 1,
                 createdAt: statement.date(at: 3),
                 updatedAt: statement.date(at: 4),
-                archivedAt: statement.optionalDate(at: 5)
+                archivedAt: statement.optionalDate(at: 5),
+                pinnedAt: statement.optionalDate(at: 6)
             )
         }
     }
@@ -170,7 +172,8 @@ final class SQLiteDatabase {
                 projectID: duplicated.id,
                 tabID: targetTabID,
                 recordedAt: entry.recordedAt,
-                noteText: entry.noteText
+                noteText: entry.noteText,
+                mark: entry.mark
             )
         }
 
@@ -182,7 +185,7 @@ final class SQLiteDatabase {
         try execute(
             """
             UPDATE projects
-            SET is_archived = 1, archived_at = ?, updated_at = ?
+            SET is_archived = 1, archived_at = ?, pinned_at = NULL, updated_at = ?
             WHERE id = ?
             """,
             bindings: [.text(now), .text(now), .text(id)]
@@ -198,6 +201,22 @@ final class SQLiteDatabase {
             WHERE id = ?
             """,
             bindings: [.text(now), .text(id)]
+        )
+    }
+
+    func setProjectPinned(id: String, pinned: Bool) throws {
+        let now = TimeFormats.iso8601String(from: Date())
+        try execute(
+            "UPDATE projects SET pinned_at = ?, updated_at = ? WHERE id = ?",
+            bindings: [pinned ? .text(now) : .null, .text(now), .text(id)]
+        )
+    }
+
+    func setEntryMark(id: String, mark: EntryMark) throws {
+        let now = TimeFormats.iso8601String(from: Date())
+        try execute(
+            "UPDATE log_entries SET mark = ?, updated_at = ? WHERE id = ?",
+            bindings: [.int(mark.rawValue), .text(now), .text(id)]
         )
     }
 
@@ -227,7 +246,7 @@ final class SQLiteDatabase {
     func fetchProject(id: String) throws -> Project {
         let projects = try query(
             """
-            SELECT id, title, is_archived, created_at, updated_at, archived_at
+            SELECT id, title, is_archived, created_at, updated_at, archived_at, pinned_at
             FROM projects
             WHERE id = ?
             LIMIT 1
@@ -240,7 +259,8 @@ final class SQLiteDatabase {
                 isArchived: statement.int(at: 2) == 1,
                 createdAt: statement.date(at: 3),
                 updatedAt: statement.date(at: 4),
-                archivedAt: statement.optionalDate(at: 5)
+                archivedAt: statement.optionalDate(at: 5),
+                pinnedAt: statement.optionalDate(at: 6)
             )
         }
 
@@ -392,7 +412,7 @@ final class SQLiteDatabase {
         guard let tabID else { return [] }
         return try query(
             """
-            SELECT id, project_id, tab_id, recorded_at, note_text, created_at, updated_at
+            SELECT id, project_id, tab_id, recorded_at, note_text, created_at, updated_at, mark
             FROM log_entries
             WHERE project_id = ? AND tab_id = ?
             ORDER BY recorded_at ASC, created_at ASC
@@ -405,7 +425,7 @@ final class SQLiteDatabase {
     func fetchEntry(id: String) throws -> LogEntry? {
         try query(
             """
-            SELECT id, project_id, tab_id, recorded_at, note_text, created_at, updated_at
+            SELECT id, project_id, tab_id, recorded_at, note_text, created_at, updated_at, mark
             FROM log_entries
             WHERE id = ?
             LIMIT 1
@@ -443,7 +463,8 @@ final class SQLiteDatabase {
             recordedAt: statement.date(at: 3),
             noteText: statement.text(at: 4),
             createdAt: statement.date(at: 5),
-            updatedAt: statement.date(at: 6)
+            updatedAt: statement.date(at: 6),
+            mark: EntryMark(rawValue: statement.int(at: 7)) ?? .none
         )
     }
 
@@ -714,7 +735,7 @@ final class SQLiteDatabase {
     }
 
     @discardableResult
-    func insertLogEntry(projectID: String, tabID: String, recordedAt: Date, noteText: String) throws -> LogEntry? {
+    func insertLogEntry(projectID: String, tabID: String, recordedAt: Date, noteText: String, mark: EntryMark = .none) throws -> LogEntry? {
         let trimmed = noteText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
@@ -726,7 +747,8 @@ final class SQLiteDatabase {
             recordedAt: recordedAt,
             noteText: trimmed,
             createdAt: now,
-            updatedAt: now
+            updatedAt: now,
+            mark: mark
         )
         try insertLogEntryRow(entry)
         return entry
@@ -748,8 +770,8 @@ final class SQLiteDatabase {
         try performTransaction {
             try execute(
                 """
-                INSERT INTO log_entries (id, project_id, tab_id, recorded_at, note_text, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO log_entries (id, project_id, tab_id, recorded_at, note_text, created_at, updated_at, mark)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 bindings: [
                     .text(entry.id),
@@ -759,6 +781,7 @@ final class SQLiteDatabase {
                     .text(entry.noteText),
                     .text(TimeFormats.iso8601String(from: entry.createdAt)),
                     .text(TimeFormats.iso8601String(from: entry.updatedAt)),
+                    .int(entry.mark.rawValue),
                 ]
             )
             try execute(
@@ -1151,6 +1174,10 @@ final class SQLiteDatabase {
             """
         )
 
+        // V1.3 新增字段：场记的好条 / NG 标记、项目置顶。只加列，旧数据默认「无标记、不置顶」。
+        try addColumnIfMissing(table: "log_entries", column: "mark", definition: "INTEGER NOT NULL DEFAULT 0")
+        try addColumnIfMissing(table: "projects", column: "pinned_at", definition: "TEXT")
+
         try createSyncSchema()
 
         try execute("CREATE INDEX IF NOT EXISTS idx_projects_title ON projects(title);")
@@ -1169,6 +1196,12 @@ final class SQLiteDatabase {
             try rebuildFullTextIndexes()
             try setMetaValue(Self.fullTextSchemaVersion, for: "fts_schema_version")
         }
+    }
+
+    private func addColumnIfMissing(table: String, column: String, definition: String) throws {
+        let columns = try query("PRAGMA table_info(\(table))") { $0.text(at: 1) }
+        guard columns.contains(column) == false else { return }
+        try execute("ALTER TABLE \(table) ADD COLUMN \(column) \(definition)")
     }
 
     private func seedIfNeeded() throws {

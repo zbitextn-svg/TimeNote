@@ -12,6 +12,10 @@ struct Project: Identifiable, Equatable {
     let createdAt: Date
     let updatedAt: Date
     let archivedAt: Date?
+    /// 置顶时间；nil 表示没有置顶。置顶的项目排在「进行中」最上面
+    var pinnedAt: Date? = nil
+
+    var isPinned: Bool { pinnedAt != nil }
 }
 
 struct TabItem: Identifiable, Equatable {
@@ -36,6 +40,32 @@ struct LogEntry: Identifiable, Equatable {
     var noteText: String
     let createdAt: Date
     let updatedAt: Date
+    /// 好条 / NG 标记
+    var mark: EntryMark = .none
+}
+
+/// 场记标记。数据库 log_entries.mark：0 无、1 好条、2 NG
+enum EntryMark: Int, CaseIterable, Sendable {
+    case none = 0
+    case good = 1
+    case ng = 2
+
+    var label: String {
+        switch self {
+        case .none: return ""
+        case .good: return "好条"
+        case .ng: return "NG"
+        }
+    }
+
+    /// 导出文本里放在内容前面的标记
+    var textPrefix: String {
+        switch self {
+        case .none: return ""
+        case .good: return "【好条】"
+        case .ng: return "【NG】"
+        }
+    }
 }
 
 enum AttachmentKind: String, CaseIterable, Codable {

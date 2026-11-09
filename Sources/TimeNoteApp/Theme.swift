@@ -24,6 +24,8 @@ enum Theme {
     // 强调色：琥珀
     static let accent = Color(light: Color(hex: "#C9711A"), dark: Color(hex: "#F0A24A"))
     static let accentSoft = Color(light: Color(hex: "#C9711A").opacity(0.12), dark: Color(hex: "#F0A24A").opacity(0.16))
+    /// 好条整行的底色
+    static let goodTake = Color(light: Color(hex: "#F2B33D").opacity(0.13), dark: Color(hex: "#F0A24A").opacity(0.10))
     /// 实心主按钮底色：比强调色略深，保证白字对比度（≥4.5:1）
     static let exportFill = Color(light: Color(hex: "#A9560B"), dark: Color(hex: "#B05C0F"))
     static let success = Color(light: Color(hex: "#3B8A5A"), dark: Color(hex: "#6CC08C"))
