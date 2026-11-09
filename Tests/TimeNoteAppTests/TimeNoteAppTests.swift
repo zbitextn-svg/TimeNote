@@ -1066,3 +1066,38 @@ func syncIsOffByDefaultAndDoesNotRecordChanges() throws {
     #expect(database.isSyncCaptureEnabled == false)
     #expect(try database.syncOutbox().isEmpty)
 }
+
+// MARK: - 侧边栏多选批量操作
+
+@MainActor
+@Test
+func batchArchiveUnarchiveAndDeleteProjects() throws {
+    let store = try makeIsolatedStore()
+    store.createProject()
+    let a = try #require(store.selectedProjectID)
+    store.createProject()
+    let b = try #require(store.selectedProjectID)
+    store.createProject()
+    let c = try #require(store.selectedProjectID)
+
+    // 归档当前打开的项目 b、c：当前项目改为仍在进行中的项目
+    store.archiveProjects(ids: [b, c])
+    #expect(Set(store.archivedProjects.map(\.id)) == [b, c])
+    #expect(store.projects.map(\.id).contains(a))
+    #expect(store.selectedProjectID.map { [b, c].contains($0) } == false)
+
+    // 撤销 = 恢复
+    store.performToastAction()
+    #expect(store.archivedProjects.isEmpty)
+
+    store.archiveProjects(ids: [b, c])
+    store.unarchiveProjects(ids: [c])
+    #expect(store.archivedProjects.map(\.id) == [b])
+    #expect(store.selectedProjectID == c)
+
+    store.deleteProjects(ids: [a, b])
+    let remaining = Set((store.projects + store.archivedProjects).map(\.id))
+    #expect(remaining.contains(a) == false)
+    #expect(remaining.contains(b) == false)
+    #expect(remaining.contains(c))
+}

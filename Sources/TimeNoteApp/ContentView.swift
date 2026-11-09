@@ -10,6 +10,8 @@ struct ContentView: View {
     @State private var renamingTabID: String?
     @State private var renamingTabTitle = ""
     @State private var pendingConfirmation: PendingConfirmation?
+    /// 侧边栏选中的项目（⌘ 点选 / ⇧ 连选可多选）；只选一个时就是当前打开的项目
+    @State private var sidebarSelection: Set<String> = []
     @FocusState private var renamingTabFocused: Bool
     @FocusState private var searchFieldFocused: Bool
     @Environment(\.scenePhase) private var scenePhase
@@ -25,10 +27,12 @@ struct ContentView: View {
             .onAppear {
                 alignSidebarToSelection()
                 projectTitleDraft = store.selectedProject?.title ?? ""
+                sidebarSelection = store.selectedProjectID.map { [$0] } ?? []
             }
-            .onChange(of: store.selectedProjectID) { oldProjectID, _ in
+            .onChange(of: store.selectedProjectID) { oldProjectID, newProjectID in
                 // 切换项目前，立即 flush 旧项目的标题重命名草稿，避免被 cancel 丢失
                 flushPendingProjectRename(projectID: oldProjectID)
+                sidebarSelection = newProjectID.map { [$0] } ?? []
                 alignSidebarToSelection()
                 projectTitleDraft = store.selectedProject?.title ?? ""
                 renamingTabID = nil
@@ -150,15 +154,11 @@ struct ContentView: View {
             .padding(.top, 6)
             .padding(.bottom, 8)
 
-            List(selection: Binding(
-                get: { store.selectedProjectID },
-                set: { newValue in
-                    guard let newValue, newValue != store.selectedProjectID else { return }
-                    store.clearSearch()
-                    store.selectProject(id: newValue)
-                }
-            )) {
-                Section("进行中") {
+            List(selection: $sidebarSelection) {
+                // 分组标题做成普通的行（不用 Section 标题）：系统侧边栏的分组标题只有右侧小三角能折叠，
+                // 而且折叠状态由系统自己记，和这里的状态对不上
+                Section {
+                    SidebarSectionHeader(title: "进行中", systemImage: "folder", count: store.projects.count)
                     if store.projects.isEmpty {
                         Text("暂无项目")
                             .font(.callout)
@@ -171,25 +171,37 @@ struct ContentView: View {
                 }
 
                 if store.archivedProjects.isEmpty == false {
-                    Section(isExpanded: Binding(
-                        get: { showsArchivedProjects },
-                        set: { newValue in
-                            showsArchivedProjects = newValue
-                            syncSelectionForSidebar()
+                    Section {
+                        // 整行都可以点：展开 / 收起已归档
+                        Button {
+                            toggleArchivedSection()
+                        } label: {
+                            SidebarSectionHeader(
+                                title: "已归档",
+                                systemImage: "archivebox",
+                                count: store.archivedProjects.count,
+                                isExpanded: showsArchivedProjects
+                            )
                         }
-                    )) {
-                        ForEach(store.archivedProjects) { project in
-                            projectRow(project)
-                        }
-                    } header: {
-                        HStack {
-                            Text("已归档")
-                            Spacer()
-                            Text("\(store.archivedProjects.count)")
-                                .monospacedDigit()
+                        .buttonStyle(.plain)
+                        .help(showsArchivedProjects ? "收起已归档项目" : "展开已归档项目")
+
+                        if showsArchivedProjects {
+                            ForEach(store.archivedProjects) { project in
+                                projectRow(project)
+                            }
                         }
                     }
                 }
+            }
+            .contextMenu(forSelectionType: String.self) { ids in
+                projectContextMenu(for: ids)
+            }
+            .onDeleteCommand {
+                requestDeleteProjects(Array(sidebarSelection))
+            }
+            .onChange(of: sidebarSelection) { _, newSelection in
+                handleSidebarSelectionChange(newSelection)
             }
             .listStyle(.sidebar)
 
@@ -221,39 +233,129 @@ struct ContentView: View {
         .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
     }
 
-    @ViewBuilder
     private func projectRow(_ project: Project) -> some View {
-        ProjectRowView(project: project, stats: store.stats(for: project.id))
-            .tag(Optional(project.id))
-            .contextMenu {
-                Button("复制项目") {
-                    store.selectProject(id: project.id)
-                    store.duplicateSelectedProject()
+        ProjectRowView(
+            project: project,
+            stats: store.stats(for: project.id),
+            isRecording: store.recordingSession?.projectID == project.id
+        )
+        .tag(project.id)
+    }
+
+    /// 侧边栏右键菜单：右键的是已选中的多个项目时，对它们一起操作
+    @ViewBuilder
+    private func projectContextMenu(for ids: Set<String>) -> some View {
+        let targets = sidebarProjects(ids)
+        let active = targets.filter { $0.isArchived == false }
+        let archived = targets.filter(\.isArchived)
+        if targets.count == 1, let project = targets.first {
+            Button("复制项目") {
+                store.selectProject(id: project.id)
+                store.duplicateSelectedProject()
+            }
+
+            if project.isArchived {
+                Button("恢复项目") {
+                    store.unarchiveProject(id: project.id)
                 }
-
-                if project.isArchived {
-                    Button("恢复项目") {
-                        store.unarchiveProject(id: project.id)
-                    }
-                } else {
-                    Button("归档项目") {
-                        pendingConfirmation = .archiveProject(id: project.id, name: project.title)
-                    }
-                }
-
-                Divider()
-
-                Button("删除项目…", role: .destructive) {
-                    pendingConfirmation = .deleteProject(id: project.id, name: project.title)
+            } else {
+                Button("归档项目") {
+                    pendingConfirmation = .archiveProject(id: project.id, name: project.title)
                 }
             }
+
+            Divider()
+
+            Button("删除项目…", role: .destructive) {
+                pendingConfirmation = .deleteProject(id: project.id, name: project.title)
+            }
+        } else if targets.count > 1 {
+            if active.isEmpty == false {
+                Button("归档 \(active.count) 个项目") {
+                    store.archiveProjects(ids: active.map(\.id))
+                    resetSidebarSelection()
+                }
+            }
+            if archived.isEmpty == false {
+                Button("恢复 \(archived.count) 个项目") {
+                    store.unarchiveProjects(ids: archived.map(\.id))
+                    resetSidebarSelection()
+                }
+            }
+
+            Divider()
+
+            Button("删除 \(targets.count) 个项目…", role: .destructive) {
+                requestDeleteProjects(targets.map(\.id))
+            }
+        }
+    }
+
+    /// 按侧边栏顺序取出这些编号对应的项目
+    private func sidebarProjects(_ ids: Set<String>) -> [Project] {
+        (store.projects + store.archivedProjects).filter { ids.contains($0.id) }
+    }
+
+    private func handleSidebarSelectionChange(_ selection: Set<String>) {
+        if selection.isEmpty {
+            // 点到空白处：保持当前项目选中
+            if let current = store.selectedProjectID {
+                sidebarSelection = [current]
+            }
+            return
+        }
+        guard selection.count == 1, let id = selection.first, id != store.selectedProjectID else { return }
+        store.clearSearch()
+        store.selectProject(id: id)
+    }
+
+    private func toggleArchivedSection() {
+        withAnimation(.easeOut(duration: 0.18)) {
+            showsArchivedProjects.toggle()
+        }
+        if showsArchivedProjects == false {
+            // 收起后，多选里看不见的已归档项目不再算选中
+            let visible = sidebarSelection.filter { id in store.projects.contains { $0.id == id } }
+            if visible.count != sidebarSelection.count {
+                sidebarSelection = visible
+            }
+        }
+        syncSelectionForSidebar()
+    }
+
+    /// 批量操作后回到单选：只选中当前打开的项目
+    private func resetSidebarSelection() {
+        sidebarSelection = store.selectedProjectID.map { [$0] } ?? []
+    }
+
+    private func requestDeleteProjects(_ ids: [String]) {
+        let targets = sidebarProjects(Set(ids))
+        if targets.count == 1, let project = targets.first {
+            pendingConfirmation = .deleteProject(id: project.id, name: project.title)
+        } else if targets.count > 1 {
+            pendingConfirmation = .deleteProjects(ids: targets.map(\.id))
+        }
     }
 
     // MARK: - 详情区
 
     @ViewBuilder
     private var detail: some View {
-        if store.selectedProject != nil {
+        if sidebarSelection.count > 1 {
+            MultiProjectSelectionView(
+                projects: sidebarProjects(sidebarSelection),
+                onArchive: { ids in
+                    store.archiveProjects(ids: ids)
+                    resetSidebarSelection()
+                },
+                onUnarchive: { ids in
+                    store.unarchiveProjects(ids: ids)
+                    resetSidebarSelection()
+                },
+                onDelete: { ids in requestDeleteProjects(ids) },
+                onCancel: { resetSidebarSelection() }
+            )
+        } else if store.selectedProject != nil {
             VStack(spacing: 0) {
                 header
                 tabStrip
@@ -598,6 +700,9 @@ struct ContentView: View {
             store.archiveProject(id: id)
         case .deleteProject(let id, _):
             store.deleteProject(id: id)
+        case .deleteProjects(let ids):
+            store.deleteProjects(ids: ids)
+            resetSidebarSelection()
         case .deleteAttachment(let id, _):
             if let attachment = store.attachments.first(where: { $0.id == id }) {
                 store.deleteAttachment(attachment)
@@ -859,16 +964,26 @@ private struct SidebarSearchField: View {
 private struct ProjectRowView: View {
     let project: Project
     let stats: ProjectEntryStats?
+    var isRecording = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(project.title)
-                .font(.system(size: 13, weight: .medium))
-                .lineLimit(1)
-            Text(subtitle)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+        HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(project.title)
+                    .font(.system(size: 13, weight: .medium))
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if isRecording {
+                Circle()
+                    .fill(Theme.recording)
+                    .frame(width: 7, height: 7)
+                    .help("正在录音")
+            }
         }
         .padding(.vertical, 3)
     }
@@ -882,6 +997,118 @@ private struct ProjectRowView: View {
             parts.append(TimeFormats.relativeDayLabel(for: lastAt) ?? TimeFormats.shortDateString(from: lastAt))
         }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// 侧边栏分组标题：比系统默认的更醒目（图标 + 加粗 + 数量）
+private struct SidebarSectionHeader: View {
+    let title: String
+    let systemImage: String
+    let count: Int
+    /// nil 表示不可折叠
+    var isExpanded: Bool?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: systemImage)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.accent)
+                .frame(width: 14)
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.textPrimary)
+            Text("\(count)")
+                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                .foregroundStyle(Theme.textSecondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                .background(Capsule().fill(Theme.surfaceMuted))
+            Spacer(minLength: 0)
+            if let isExpanded {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+            }
+        }
+        .textCase(nil)
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+    }
+}
+
+/// 侧边栏选中多个项目时，右边显示的批量操作
+private struct MultiProjectSelectionView: View {
+    let projects: [Project]
+    let onArchive: ([String]) -> Void
+    let onUnarchive: ([String]) -> Void
+    let onDelete: ([String]) -> Void
+    let onCancel: () -> Void
+
+    private var active: [Project] { projects.filter { $0.isArchived == false } }
+    private var archived: [Project] { projects.filter(\.isArchived) }
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Image(systemName: "square.stack.3d.up")
+                .font(.system(size: 40, weight: .light))
+                .foregroundStyle(Theme.accent)
+
+            VStack(spacing: 6) {
+                Text("已选择 \(projects.count) 个项目")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                Text(nameSummary)
+                    .font(.callout)
+                    .foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                    .frame(maxWidth: 420)
+            }
+
+            HStack(spacing: 10) {
+                if active.isEmpty == false {
+                    Button {
+                        onArchive(active.map(\.id))
+                    } label: {
+                        Label("归档 \(active.count) 个", systemImage: "archivebox")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                }
+                if archived.isEmpty == false {
+                    Button {
+                        onUnarchive(archived.map(\.id))
+                    } label: {
+                        Label("恢复 \(archived.count) 个", systemImage: "tray.and.arrow.up")
+                    }
+                    .buttonStyle(.bordered)
+                }
+                Button(role: .destructive) {
+                    onDelete(projects.map(\.id))
+                } label: {
+                    Label("删除…", systemImage: "trash")
+                }
+                .buttonStyle(.bordered)
+            }
+            .controlSize(.large)
+
+            Button("取消选择", action: onCancel)
+                .buttonStyle(.link)
+                .keyboardShortcut(.cancelAction)
+
+            Text("在侧边栏按住 ⌘ 点选、按住 ⇧ 连选；也可以右键选中的项目。")
+                .font(.caption)
+                .foregroundStyle(Theme.textTertiary)
+        }
+        .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.canvas.ignoresSafeArea())
+    }
+
+    private var nameSummary: String {
+        let names = projects.prefix(4).map { "「\($0.title)」" }.joined(separator: "、")
+        return projects.count > 4 ? "\(names) 等" : names
     }
 }
 
@@ -2261,6 +2488,7 @@ private final class SubmitAwareTextView: NSTextView {
 private enum PendingConfirmation: Identifiable {
     case archiveProject(id: String, name: String)
     case deleteProject(id: String, name: String)
+    case deleteProjects(ids: [String])
     case deleteAttachment(id: String, name: String)
     case deleteTab(id: String, name: String)
 
@@ -2270,6 +2498,8 @@ private enum PendingConfirmation: Identifiable {
             return "archive-\(id)"
         case .deleteProject(let id, _):
             return "delete-project-\(id)"
+        case .deleteProjects(let ids):
+            return "delete-projects-\(ids.joined(separator: ","))"
         case .deleteAttachment(let id, _):
             return "delete-attachment-\(id)"
         case .deleteTab(let id, _):
@@ -2283,6 +2513,8 @@ private enum PendingConfirmation: Identifiable {
             return "归档这个项目？"
         case .deleteProject:
             return "删除这个项目？"
+        case .deleteProjects(let ids):
+            return "删除这 \(ids.count) 个项目？"
         case .deleteAttachment:
             return "删除这个附件？"
         case .deleteTab:
@@ -2296,6 +2528,8 @@ private enum PendingConfirmation: Identifiable {
             return "“\(name)”会移到侧边栏的“已归档”中，随时可以恢复。"
         case .deleteProject(_, let name):
             return "“\(name)”的所有场记、文本标签和附件都会被永久删除，无法撤销。"
+        case .deleteProjects:
+            return "这些项目的所有场记、文本标签、附件和录音都会被永久删除，无法撤销。"
         case .deleteAttachment(_, let name):
             return "“\(name)”的记录和已导入的文件都会被删除。"
         case .deleteTab(_, let name):
@@ -2307,7 +2541,7 @@ private enum PendingConfirmation: Identifiable {
         switch self {
         case .archiveProject:
             return "归档"
-        case .deleteProject, .deleteAttachment, .deleteTab:
+        case .deleteProject, .deleteProjects, .deleteAttachment, .deleteTab:
             return "删除"
         }
     }
@@ -2316,7 +2550,7 @@ private enum PendingConfirmation: Identifiable {
         switch self {
         case .archiveProject:
             return nil
-        case .deleteProject, .deleteAttachment, .deleteTab:
+        case .deleteProject, .deleteProjects, .deleteAttachment, .deleteTab:
             return .destructive
         }
     }

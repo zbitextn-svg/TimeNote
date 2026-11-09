@@ -296,6 +296,64 @@ final class TimeNoteStore: ObservableObject {
         }
     }
 
+    // MARK: - 批量操作（侧边栏多选）
+
+    /// 归档多个项目；当前打开的项目被归档时，改为打开第一个进行中的项目
+    func archiveProjects(ids: [String]) {
+        let targets = ids.filter { id in projects.contains { $0.id == id } }
+        guard targets.isEmpty == false else { return }
+        performDatabaseUpdate {
+            let selectedWasArchived = selectedProjectID.map(targets.contains) ?? false
+            try database.performTransaction {
+                for id in targets {
+                    try database.archiveProject(id: id)
+                }
+            }
+            try reloadAll()
+            if selectedWasArchived {
+                selectProject(id: projects.first?.id)
+            }
+            showToast(
+                targets.count == 1 ? "已归档 1 个项目" : "已归档 \(targets.count) 个项目",
+                actionTitle: "撤销"
+            ) { [weak self] in
+                self?.unarchiveProjects(ids: targets, showsToast: false)
+            }
+        }
+    }
+
+    /// 恢复多个已归档项目，并打开其中第一个
+    func unarchiveProjects(ids: [String], showsToast: Bool = true) {
+        let targets = ids.filter { id in archivedProjects.contains { $0.id == id } }
+        guard targets.isEmpty == false else { return }
+        performDatabaseUpdate {
+            try database.performTransaction {
+                for id in targets {
+                    try database.unarchiveProject(id: id)
+                }
+            }
+            try reloadAll()
+            if let first = targets.first {
+                selectProject(id: first)
+            }
+            if showsToast {
+                showToast(targets.count == 1 ? "已恢复 1 个项目" : "已恢复 \(targets.count) 个项目")
+            }
+        }
+    }
+
+    /// 删除多个项目（正在录音的项目会跳过并提示）
+    func deleteProjects(ids: [String]) {
+        var targets = ids
+        if let recordingProjectID = recordingSession?.projectID, targets.contains(recordingProjectID) {
+            targets.removeAll { $0 == recordingProjectID }
+            transientError = "有一个项目正在录音，已跳过它；请先停止录音再删除。"
+        }
+        for id in targets {
+            deleteProject(id: id)
+        }
+    }
+
     func renameSelectedProject(_ title: String) {
         guard let selectedProjectID else { return }
         renameProject(id: selectedProjectID, title: title)
