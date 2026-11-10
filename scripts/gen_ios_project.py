@@ -35,6 +35,13 @@ SHARED_FILES = [
 ]
 
 BUNDLE_ID = "com.frey.TimeNote.ios"
+
+
+def app_version():
+    """版本号与 Mac 版一致，读取 Sources/TimeNoteApp/AppInfo.swift"""
+    with open(os.path.join(ROOT, "Sources", "TimeNoteApp", "AppInfo.swift"), encoding="utf-8") as f:
+        match = re.search(r'static let version = "([0-9.]+)"', f.read())
+    return match.group(1) if match else "1.0.0"
 DEPLOYMENT_TARGET = "26.0"
 
 
@@ -266,7 +273,7 @@ def main():
         "INFOPLIST_KEY_UILaunchScreen_Generation": "YES",
         "INFOPLIST_KEY_UISupportedInterfaceOrientations": "UIInterfaceOrientationPortrait",
         "LD_RUNPATH_SEARCH_PATHS": "$(inherited) @executable_path/Frameworks",
-        "MARKETING_VERSION": "1.2.0",
+        "MARKETING_VERSION": app_version(),
         "OTHER_LDFLAGS": "-lsqlite3",
         "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE_ID,
         "PRODUCT_NAME": "$(TARGET_NAME)",

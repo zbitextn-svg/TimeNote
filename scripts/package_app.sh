@@ -3,8 +3,9 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="TimeNoteApp"
-# 版本号与 Sources/TimeNoteApp/AppInfo.swift 保持一致
-APP_VERSION="${APP_VERSION:-1.2.0}"
+# 版本号默认读取 Sources/TimeNoteApp/AppInfo.swift（唯一来源，用 scripts/bump_version.py 更新）
+APP_VERSION="${APP_VERSION:-$(sed -n 's/.*static let version = "\(.*\)".*/\1/p' "$ROOT_DIR/Sources/TimeNoteApp/AppInfo.swift")}"
+[[ -n "$APP_VERSION" ]] || { echo "无法从 AppInfo.swift 读取版本号" >&2; exit 1; }
 # 支持环境变量覆盖，例如: BUNDLE_NAME=TimeNoteV1.1.23 zsh scripts/package_app.sh
 BUNDLE_NAME="${BUNDLE_NAME:-TimeNoteV${APP_VERSION}}"
 DIST_DIR="$ROOT_DIR/dist"

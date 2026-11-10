@@ -18,7 +18,7 @@
 - 全局搜索（中文子串匹配，空格分隔多个关键词），包括录音转写的文字
 - 导出：文本（.txt）、Excel 场记单（.xlsx）、PDF 场记单（A4 排版）、**完整资料包**（.zip，含场记单、录音文字和原始录音）；
   录音文字会附在各种导出格式中
-- **同步**（开发中，未发布）：在 iCloud 云盘里选一个共享文件夹，多台 Mac、iPhone 和同事之间自动同步场记、文本标签、附件、录音与转写；
+- **同步**（V1.3 起提供，测试中）：在 iCloud 云盘里选一个共享文件夹，多台 Mac、iPhone 和同事之间自动同步场记、文本标签、附件、录音与转写；
   每 5 秒同步一次，同一条记录以最后修改的为准
 - 数据库备份与恢复、窗口置顶
 
@@ -114,13 +114,26 @@ xcodebuild -project iOS/TimeNote.xcodeproj -target TimeNote -sdk iphonesimulator
 
 ## 打包应用
 
-当前版本：**V1.2.0**（`Sources/TimeNoteApp/AppInfo.swift`，侧边栏左下角也会显示）。
+当前版本：**V1.3.0**（`Sources/TimeNoteApp/AppInfo.swift`，侧边栏左下角也会显示）。
 
 ```sh
 zsh scripts/package_app.sh
 ```
 
-输出位于 `dist/TimeNoteV1.2.0.app` 和 `dist/TimeNoteV1.2.0.zip`。安装包要求 macOS 26，并包含麦克风与语音识别的权限说明。可用 `APP_VERSION`、`BUNDLE_NAME` 环境变量覆盖；修改版本时请同时更新 `AppInfo.swift`。当前构建使用本地 ad-hoc 签名，未经过 Apple 公证。
+版本号只在 `AppInfo.swift` 里写一次，打包脚本和 iPhone 工程都从这里读取。发布新版本前用脚本更新版本号（同时更新 README、CLAUDE.md 和 iPhone 工程）：
+
+```sh
+python3 scripts/bump_version.py          # 修订号 +1，例如 1.3.0 → 1.3.1
+python3 scripts/bump_version.py minor    # 新功能，例如 1.3.1 → 1.4.0
+```
+
+发布到 GitHub（推送 main、创建 Release、上传安装包；需要已在钥匙串里保存 GitHub 登录）：
+
+```sh
+zsh scripts/publish_release.sh 发布说明.md
+```
+
+输出位于 `dist/TimeNoteV1.3.0.app` 和 `dist/TimeNoteV1.3.0.zip`。安装包要求 macOS 26，并包含麦克风与语音识别的权限说明。可用 `APP_VERSION`、`BUNDLE_NAME` 环境变量覆盖。当前构建使用本地 ad-hoc 签名，未经过 Apple 公证。
 
 只安装了命令行工具（没有 Xcode）时，较新的 SDK 中 SwiftUI 依赖宏插件，可能需要指定较旧的 SDK，例如 `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk zsh scripts/package_app.sh`。
 
@@ -151,7 +164,7 @@ zsh scripts/package_app.sh
 
 ## 数据与备份
 
-应用数据位于 `~/Library/Application Support/TimeNote/`，包括 `timenote.sqlite`、附件与录音（`attachments/<项目>/recordings/`）。V1.2 只新增了 `recordings`、`transcript_segments` 两张表；之后的开发版给 `log_entries` 加了 `mark`（0 无、1 收藏），给 `projects` 加了 `pinned_at`（置顶时间）。旧数据库打开时自动补建表和列，原有数据不变。开发时运行应用也会访问这一目录，修改存储逻辑前请先备份。仓库不包含用户笔记、数据库、附件或本地构建结果。
+应用数据位于 `~/Library/Application Support/TimeNote/`，包括 `timenote.sqlite`、附件与录音（`attachments/<项目>/recordings/`）。V1.2 只新增了 `recordings`、`transcript_segments` 两张表；V1.3 给 `log_entries` 加了 `mark`（0 无、1 收藏），给 `projects` 加了 `pinned_at`（置顶时间），并新增同步用的 `sync_*` 表与触发器。旧数据库打开时自动补建表和列，原有数据不变。开发时运行应用也会访问这一目录，修改存储逻辑前请先备份。仓库不包含用户笔记、数据库、附件或本地构建结果。
 
 此仓库源代码来自与 `dist/TimeNoteV21.app` 同级的本地开发目录。现有应用包未提供可核对的源码提交标识，因此不能保证与该二进制逐字节对应。
 

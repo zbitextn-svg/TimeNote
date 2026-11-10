@@ -603,13 +603,19 @@ func renamingTabDoesNotStealSelection() throws {
 
 @Test
 func packageScriptVersionMatchesAppVersion() throws {
-    let scriptURL = URL(fileURLWithPath: #filePath)
+    let rootURL = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .deletingLastPathComponent()
         .deletingLastPathComponent()
-        .appendingPathComponent("scripts/package_app.sh")
-    let script = try String(contentsOf: scriptURL, encoding: .utf8)
-    #expect(script.contains("APP_VERSION=\"${APP_VERSION:-\(AppInfo.version)}\""))
+    let script = try String(contentsOf: rootURL.appendingPathComponent("scripts/package_app.sh"), encoding: .utf8)
+    // 版本号只在 AppInfo.swift 写一次：打包脚本默认从那里读取，不能再写死版本号
+    #expect(script.contains("AppInfo.swift"))
+    #expect(script.contains("static let version"))
+    let appInfo = try String(contentsOf: rootURL.appendingPathComponent("Sources/TimeNoteApp/AppInfo.swift"), encoding: .utf8)
+    #expect(appInfo.contains("static let version = \"\(AppInfo.version)\""))
+    // iPhone 工程的版本号与 Mac 版一致（由 gen_ios_project.py 从 AppInfo.swift 生成）
+    let project = try String(contentsOf: rootURL.appendingPathComponent("iOS/TimeNote.xcodeproj/project.pbxproj"), encoding: .utf8)
+    #expect(project.contains("MARKETING_VERSION = \(AppInfo.version);"))
     // 录音转写依赖 macOS 26，安装包的最低系统版本要一致
     #expect(script.contains("<string>26.0</string>"))
     #expect(script.contains("NSMicrophoneUsageDescription"))

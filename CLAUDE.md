@@ -26,7 +26,7 @@
 
 1. 先检查当前实现，再围绕用户需求做范围明确的修改。
 2. 验证使用 swift build 与 swift test；界面修改还需在 macOS 手动检查。
-3. 打包使用 zsh scripts/package_app.sh（默认版本见 AppInfo.swift，当前 V1.2.0）。脚本通过 swift build --show-bin-path 定位编译产物。
+3. 打包使用 zsh scripts/package_app.sh（版本号唯一来源是 AppInfo.swift，当前 V1.3.0；发布前用 python3 scripts/bump_version.py [patch|minor|major] 更新，发布用 zsh scripts/publish_release.sh 发布说明.md）。脚本通过 swift build --show-bin-path 定位编译产物。
 4. 不提交 .build、dist、真实用户数据库、附件、备份、凭证或环境文件。
 5. 文档 docs/ 是历史背景，可能与当前实现存在差异，不应自动当作待执行任务。
 
